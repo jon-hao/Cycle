@@ -432,21 +432,51 @@ window.CyclePages.relations = (function () {
       card.style.margin = "";
     }
 
-    function movePlaceholder(clientY) {
+    function movePlaceholder(clientX, clientY) {
       if (!placeholder) return;
-      const cards = [...grid.querySelectorAll(".rel-card")].filter(
+      // 双列网格不能只看 Y：同排左右换位要靠命中卡片 + 中心滞后带，避免一拖起就跳位。
+      const others = [...grid.querySelectorAll(".rel-card")].filter(
         (c) => c !== dragEl && c !== placeholder
       );
-      let target = null;
-      for (const c of cards) {
+      let over = null;
+      for (const c of others) {
         const r = c.getBoundingClientRect();
-        if (clientY < r.top + r.height / 2) {
-          target = c;
+        if (
+          clientX >= r.left &&
+          clientX <= r.right &&
+          clientY >= r.top &&
+          clientY <= r.bottom
+        ) {
+          over = c;
           break;
         }
       }
-      if (target) grid.insertBefore(placeholder, target);
-      else grid.appendChild(placeholder);
+      if (!over) return;
+
+      const r = over.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const bandX = Math.max(12, r.width * 0.2);
+      const bandY = Math.max(12, r.height * 0.2);
+
+      let side = null;
+      if (clientX < cx - bandX) side = "before";
+      else if (clientX > cx + bandX) side = "after";
+      else if (clientY < cy - bandY) side = "before";
+      else if (clientY > cy + bandY) side = "after";
+      else return;
+
+      if (side === "before") {
+        if (placeholder.nextElementSibling !== over) {
+          grid.insertBefore(placeholder, over);
+        }
+      } else if (over.nextElementSibling !== placeholder) {
+        if (over.nextElementSibling) {
+          grid.insertBefore(placeholder, over.nextElementSibling);
+        } else {
+          grid.appendChild(placeholder);
+        }
+      }
     }
 
     function commitOrder() {
@@ -534,7 +564,7 @@ window.CyclePages.relations = (function () {
         e.preventDefault();
         dragEl.style.left = e.clientX - offsetX + "px";
         dragEl.style.top = e.clientY - offsetY + "px";
-        movePlaceholder(e.clientY);
+        movePlaceholder(e.clientX, e.clientY);
       });
       function endDrag(e) {
         if (!dragEl || (e && pointerId != null && e.pointerId !== pointerId)) return;
