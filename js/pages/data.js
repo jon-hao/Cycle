@@ -181,23 +181,15 @@ window.CyclePages.data = (function () {
   }
 
   function openWaveModal(k, aiPayload, macro, fg) {
-    const country = k.country || window.CycleState.country;
-    const mode = k.mode || window.CycleState.kModel || "realtime";
-    const calYear = Math.round(k.year);
     const fullSeries =
-      window.CycleKondratiev.seriesForMode(mode, k, macro, fg) ||
-      window.CycleKondratiev.longWaveSeries(calYear, country);
+      window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
     let spanKey = "3m";
-    const spanRow =
-      mode === "realtime"
-        ? `<div class="k-span-row">
-            <span class="k-span-lab">${window.t("kSpan")}</span>
-            <div class="sq-select k-span-select" id="kSpanSelect" data-value="${spanKey}"></div>
-          </div>`
-        : "";
     window.CycleUI.openModal(`
       <div class="sheet-head"><h2 class="card-title">${window.t("kondratiev")}</h2><button type="button" class="icon-btn" data-close>×</button></div>
-      ${spanRow}
+      <div class="k-span-row">
+        <span class="k-span-lab">${window.t("kSpan")}</span>
+        <div class="sq-select k-span-select" id="kSpanSelect" data-value="${spanKey}"></div>
+      </div>
       <canvas class="chart" id="waveChart" height="220"></canvas>
     `);
     requestAnimationFrame(() => {
@@ -208,32 +200,28 @@ window.CyclePages.data = (function () {
         "#0f6e56";
 
       function paint(span) {
-        const series =
-          mode === "realtime" ? applyWaveSpan(fullSeries, span) : fullSeries;
+        const series = applyWaveSpan(fullSeries, span);
         const blinkAt =
-          mode === "realtime" && series && series.length
+          series && series.length
             ? String(series[series.length - 1].d)
-            : String(calYear);
+            : String(Math.round(k.year));
         if (chartCtl && chartCtl.destroy) chartCtl.destroy();
         chartCtl = window.CycleCharts.lineChart(canvas, series, {
           color: chartColor,
           blinkAt,
           xUnit: window.CycleState.lang === "en" ? "Time" : "时间",
           yUnit: "",
-          xTicks: mode === "realtime" ? 7 : 6,
+          xTicks: 7,
         });
       }
 
       paint(spanKey);
-
-      if (mode === "realtime") {
-        const spanEl = document.getElementById("kSpanSelect");
-        if (spanEl) {
-          window.CycleSelect.mount(spanEl, waveSpanOptions(), spanKey, (v) => {
-            spanKey = v;
-            paint(v);
-          });
-        }
+      const spanEl = document.getElementById("kSpanSelect");
+      if (spanEl) {
+        window.CycleSelect.mount(spanEl, waveSpanOptions(), spanKey, (v) => {
+          spanKey = v;
+          paint(v);
+        });
       }
       void aiPayload;
     });
@@ -350,7 +338,6 @@ window.CyclePages.data = (function () {
         <section class="panel k-panel skel-card">
           <div class="panel-head">
             <h2 class="card-title">${window.t("kondratiev")}</h2>
-            <div class="skel-block skel-select" aria-hidden="true"></div>
           </div>
           <div class="skel-block skel-chart" aria-hidden="true"></div>
         </section>
@@ -374,13 +361,6 @@ window.CyclePages.data = (function () {
       </section>`
           : ""
       }`;
-  }
-
-  function kModelOptions() {
-    return [
-      { value: "realtime", label: window.t("kModelRealtime") },
-      { value: "schematic", label: window.t("kModelSchematic") },
-    ];
   }
 
   let mem = null;
@@ -426,7 +406,6 @@ window.CyclePages.data = (function () {
     const force = opts && opts.force;
     const { body } = ensureShell(root);
     const code = window.CycleState.country;
-    const mode = window.CycleState.kModel || "realtime";
     if (countryCtl && countryCtl.setValue) countryCtl.setValue(code);
 
     let macro;
@@ -458,7 +437,7 @@ window.CyclePages.data = (function () {
       return;
     }
 
-    const k = window.CycleKondratiev.resolveModel(mode, code, macro, fg);
+    const k = window.CycleKondratiev.resolveModel("realtime", code, macro, fg);
 
     const next = macro && macro.nextMeeting;
     const rateD = seriesDeltas(macro && macro.rateHistory);
@@ -473,7 +452,6 @@ window.CyclePages.data = (function () {
         <section class="panel k-panel" id="kPanel">
           <div class="panel-head">
             <h2 class="card-title">${window.t("kondratiev")}</h2>
-            <div class="sq-select k-model-select" id="kModelSelect" data-value="${mode}"></div>
           </div>
           <button type="button" class="k-hit" id="openWave" aria-label="${window.t("kondratiev")}">
             <svg id="kQuad" class="k-quad"></svg>
@@ -637,16 +615,6 @@ window.CyclePages.data = (function () {
       }
     `;
 
-    window.CycleSelect.mount(
-      body.querySelector("#kModelSelect"),
-      kModelOptions(),
-      mode,
-      (v) => {
-        window.CycleState.kModel = v;
-        render(root, { soft: true });
-      }
-    );
-
     window.CycleCharts.kondratievQuadrant(root.querySelector("#kQuad"), k);
     if (fg) {
       window.CycleCharts.fearGreedGauge(root.querySelector("#fgGauge"), fgVal, trend);
@@ -676,14 +644,13 @@ window.CyclePages.data = (function () {
       yieldCurve: macro && macro.yieldCurve,
       m2: macro && macro.m2YoY,
       fearGreed: fg && fg.value,
-      kMode: mode,
+      kMode: "realtime",
       growthScore: k.scores && k.scores.growthScore,
       inflationScore: k.scores && k.scores.inflationScore,
       _next: next,
     };
 
-    root.querySelector("#openWave").addEventListener("click", (e) => {
-      if (e.target.closest("#kModelSelect")) return;
+    root.querySelector("#openWave").addEventListener("click", () => {
       openWaveModal(k, aiPayload, macro, fg);
     });
 

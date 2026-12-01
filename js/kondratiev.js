@@ -224,8 +224,7 @@ window.CycleKondratiev = (function () {
 
   function pillText(model) {
     const k = model || waveAt(new Date());
-    if (k.mode === "realtime") return phaseLabel(k.phaseKey);
-    return `K${k.wave.id} · ${phaseLabel(k.phaseKey)}`;
+    return phaseLabel(k.phaseKey);
   }
 
   function shortHeader(lang, country) {
@@ -249,18 +248,35 @@ window.CycleKondratiev = (function () {
     return cur - prev;
   }
 
+  /** 平滑窗口（月）；减少单月噪声导致的象限乱跳 */
+  const SCORE_SMOOTH_MONTHS = 4;
+  /** 零轴死区：分数落在带内时沿用上一象限 */
+  const SCORE_DEADBAND = 0.08;
+
+  function weightedAvg(parts) {
+    let sum = 0;
+    let wsum = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (!p || p.v == null || Number.isNaN(Number(p.v)) || !(p.w > 0)) continue;
+      sum += clamp(Number(p.v), -1, 1) * p.w;
+      wsum += p.w;
+    }
+    return wsum ? clamp(sum / wsum, -1, 1) : 0;
+  }
+
   /**
-   * 用宏观指标估计「增长脉冲」与「通胀压力」∈[-1,1]
+   * 固定核心权重的增长/通胀分 ∈[-1,1]
+   * 恐贪不参与（情绪另有仪表，避免污染体制判断）
    * growth↑ + inflation↓ → 复苏；双升 → 繁荣；growth↓ inflation↑ → 滞胀；双降 → 萧条
    */
-  function macroScores(macro, fg) {
+  function macroScores(macro) {
     const m = macro || {};
     const cpi = m.cpiYoY != null ? Number(m.cpiYoY) : null;
     const infl = m.inflation != null ? Number(m.inflation) : cpi;
     const core = m.coreCpiYoY != null ? Number(m.coreCpiYoY) : null;
     const ppi = m.ppiYoY != null ? Number(m.ppiYoY) : null;
     const rate = m.policyRate != null ? Number(m.policyRate) : null;
-    const fgVal = fg && fg.value != null ? Number(fg.value) : null;
     const unrate = m.unrate != null ? Number(m.unrate) : null;
     const payrolls = m.payrollsYoY != null ? Number(m.payrollsYoY) : null;
     const indpro = m.indproYoY != null ? Number(m.indproYoY) : null;
@@ -279,121 +295,39 @@ window.CycleKondratiev = (function () {
     const rateYoyDelta = seriesDelta(m.rateHistory, 12);
     const ppiMom = seriesDelta(m.ppiHistory, 1);
     const unrateMom = seriesDelta(m.unrateHistory, 1);
-    const claimsMom = seriesDelta(m.claimsHistory, 4); // 约四周
+    const claimsMom = seriesDelta(m.claimsHistory, 4);
     const curveMom = seriesDelta(m.yieldCurveHistory, 20);
 
-    // —— 通胀压力 ——
-    let inflationScore = 0;
-    let inflN = 0;
-    if (infl != null && !Number.isNaN(infl)) {
-      inflationScore += clamp((infl - 2) / 3, -1, 1);
-      inflN += 1;
-    }
-    if (core != null && !Number.isNaN(core)) {
-      inflationScore += clamp((core - 2) / 2.5, -1, 1);
-      inflN += 1;
-    }
-    if (cpiMom != null) {
-      inflationScore += clamp(cpiMom / 0.4, -1, 1);
-      inflN += 1;
-    }
-    if (cpiYoyDelta != null) {
-      inflationScore += clamp(cpiYoyDelta / 1.2, -1, 1);
-      inflN += 0.8;
-    }
-    if (ppi != null && infl != null) {
-      inflationScore += clamp((ppi - infl) / 3, -1, 1) * 0.6;
-      inflN += 0.6;
-    }
-    if (ppiMom != null) {
-      inflationScore += clamp(ppiMom / 0.5, -1, 1) * 0.5;
-      inflN += 0.5;
-    }
-    inflationScore = inflN ? clamp(inflationScore / inflN, -1, 1) : 0;
+    const inflationScore = weightedAvg([
+      infl != null ? { v: (infl - 2) / 3, w: 1.2 } : null,
+      core != null ? { v: (core - 2) / 2.5, w: 1.5 } : null,
+      cpiMom != null ? { v: cpiMom / 0.4, w: 0.9 } : null,
+      cpiYoyDelta != null ? { v: cpiYoyDelta / 1.2, w: 1.0 } : null,
+      ppi != null && infl != null ? { v: (ppi - infl) / 3, w: 0.5 } : null,
+      ppiMom != null ? { v: ppiMom / 0.5, w: 0.4 } : null,
+    ]);
 
-    // —— 增长 / 信用脉冲 ——
-    let growthScore = 0;
-    let gN = 0;
-    if (gdp != null && !Number.isNaN(gdp)) {
-      growthScore += clamp((gdp - 1.5) / 2.5, -1, 1);
-      gN += 1.4;
-    }
-    if (indpro != null && !Number.isNaN(indpro)) {
-      growthScore += clamp(indpro / 4, -1, 1);
-      gN += 1.2;
-    }
-    if (payrolls != null && !Number.isNaN(payrolls)) {
-      growthScore += clamp(payrolls / 2.5, -1, 1);
-      gN += 1.2;
-    }
-    if (pmi != null && !Number.isNaN(pmi)) {
-      // 荣枯线 50；中国无非农时用 PMI 补增长脉冲
-      growthScore += clamp((pmi - 50) / 3, -1, 1);
-      gN += 1.1;
-    }
-    if (retail != null && !Number.isNaN(retail)) {
-      growthScore += clamp(retail / 4, -1, 1);
-      gN += 1;
-    }
-    if (housing != null && !Number.isNaN(housing)) {
-      growthScore += clamp(housing / 10, -1, 1) * 0.7;
-      gN += 0.7;
-    }
-    if (unrate != null && !Number.isNaN(unrate)) {
-      growthScore += clamp((4.2 - unrate) / 1.5, -1, 1);
-      gN += 1.1;
-    }
-    if (unrateMom != null) {
-      growthScore += clamp(-unrateMom / 0.2, -1, 1);
-      gN += 0.9;
-    }
-    if (claims != null && !Number.isNaN(claims)) {
-      growthScore += clamp((220000 - claims) / 80000, -1, 1) * 0.6;
-      gN += 0.6;
-    }
-    if (claimsMom != null) {
-      growthScore += clamp(-claimsMom / 30000, -1, 1) * 0.5;
-      gN += 0.5;
-    }
-    if (curve != null && !Number.isNaN(curve)) {
-      // 曲线陡峭偏扩张；倒挂偏收缩
-      growthScore += clamp(curve / 1.2, -1, 1);
-      gN += 1.1;
-    }
-    if (curveMom != null) {
-      growthScore += clamp(curveMom / 0.4, -1, 1) * 0.5;
-      gN += 0.5;
-    }
-    if (m2 != null && !Number.isNaN(m2)) {
-      growthScore += clamp(m2 / 6, -1, 1) * 0.7;
-      gN += 0.7;
-    }
-    if (credit != null && !Number.isNaN(credit)) {
-      growthScore += clamp(credit / 5, -1, 1) * 0.7;
-      gN += 0.7;
-    }
-    if (fgVal != null && !Number.isNaN(fgVal)) {
-      growthScore += clamp((fgVal - 50) / 35, -1, 1) * 0.8;
-      gN += 0.8;
-    }
-    if (rateMom != null) {
-      growthScore += clamp(-rateMom / 0.35, -1, 1) * 0.7;
-      gN += 0.7;
-    }
-    if (rateYoyDelta != null) {
-      growthScore += clamp(-rateYoyDelta / 1.5, -1, 1) * 0.5;
-      gN += 0.5;
-    }
-    if (rate != null && infl != null) {
-      const real = rate - infl;
-      growthScore += clamp(-real / 2.5, -1, 1) * 0.5;
-      gN += 0.5;
-    }
-    if (gN < 0.5 && ppiMom != null && cpiMom != null) {
-      growthScore += clamp((cpiMom - ppiMom) / 0.5, -1, 1);
-      gN += 1;
-    }
-    growthScore = gN ? clamp(growthScore / gN, -1, 1) : 0;
+    const growthScore = weightedAvg([
+      gdp != null ? { v: (gdp - 1.5) / 2.5, w: 1.6 } : null,
+      indpro != null ? { v: indpro / 4, w: 1.3 } : null,
+      payrolls != null ? { v: payrolls / 2.5, w: 1.3 } : null,
+      pmi != null ? { v: (pmi - 50) / 3, w: 1.3 } : null,
+      retail != null ? { v: retail / 4, w: 1.0 } : null,
+      housing != null ? { v: housing / 10, w: 0.5 } : null,
+      unrate != null ? { v: (4.2 - unrate) / 1.5, w: 1.2 } : null,
+      unrateMom != null ? { v: -unrateMom / 0.2, w: 1.0 } : null,
+      claims != null ? { v: (220000 - claims) / 80000, w: 0.5 } : null,
+      claimsMom != null ? { v: -claimsMom / 30000, w: 0.4 } : null,
+      curve != null ? { v: curve / 1.2, w: 1.1 } : null,
+      curveMom != null ? { v: curveMom / 0.4, w: 0.4 } : null,
+      m2 != null ? { v: m2 / 6, w: 0.5 } : null,
+      credit != null ? { v: credit / 5, w: 0.5 } : null,
+      rateMom != null ? { v: -rateMom / 0.35, w: 0.6 } : null,
+      rateYoyDelta != null ? { v: -rateYoyDelta / 1.5, w: 0.4 } : null,
+      rate != null && infl != null
+        ? { v: -(rate - infl) / 2.5, w: 0.4 }
+        : null,
+    ]);
 
     return {
       growthScore,
@@ -403,7 +337,6 @@ window.CycleKondratiev = (function () {
         core,
         ppi,
         rate,
-        fg: fgVal,
         unrate,
         payrolls,
         indpro,
@@ -414,16 +347,38 @@ window.CycleKondratiev = (function () {
         housing,
         credit,
         claims,
+        pmi,
         cpiMom,
         rateMom,
       },
     };
   }
 
-  function phaseFromScores(growthScore, inflationScore) {
-    if (growthScore >= 0 && inflationScore < 0) return "spring";
-    if (growthScore >= 0 && inflationScore >= 0) return "summer";
-    if (growthScore < 0 && inflationScore >= 0) return "autumn";
+  function phaseFromScores(growthScore, inflationScore, prevPhase) {
+    const g =
+      growthScore > SCORE_DEADBAND
+        ? 1
+        : growthScore < -SCORE_DEADBAND
+          ? -1
+          : 0;
+    const i =
+      inflationScore > SCORE_DEADBAND
+        ? 1
+        : inflationScore < -SCORE_DEADBAND
+          ? -1
+          : 0;
+    if (g === 0 || i === 0) {
+      if (prevPhase) return prevPhase;
+      const g0 = growthScore >= 0 ? 1 : -1;
+      const i0 = inflationScore >= 0 ? 1 : -1;
+      if (g0 > 0 && i0 < 0) return "spring";
+      if (g0 > 0 && i0 > 0) return "summer";
+      if (g0 < 0 && i0 > 0) return "autumn";
+      return "winter";
+    }
+    if (g > 0 && i < 0) return "spring";
+    if (g > 0 && i > 0) return "summer";
+    if (g < 0 && i > 0) return "autumn";
     return "winter";
   }
 
@@ -432,25 +387,29 @@ window.CycleKondratiev = (function () {
     return phase.start + clamp01(local) * (phase.end - phase.start);
   }
 
-  /** 实时模型：宏观指标驱动阶段；长波主题仍用日历波次作叙事标签 */
-  function waveAtRealtime(macro, fg, country) {
+  function avg(nums) {
+    const xs = (nums || []).filter((n) => n != null && !Number.isNaN(Number(n)));
+    if (!xs.length) return 0;
+    return xs.reduce((a, b) => a + Number(b), 0) / xs.length;
+  }
+
+  function modelFromScores(scores, country, prevPhase) {
     const code =
       country || (window.CycleState && window.CycleState.country) || "US";
     const base = waveAt(new Date(), code);
-    const scores = macroScores(macro, fg);
-    const phaseKey = phaseFromScores(scores.growthScore, scores.inflationScore);
+    const growthScore = scores.growthScore;
+    const inflationScore = scores.inflationScore;
+    const phaseKey = phaseFromScores(growthScore, inflationScore, prevPhase);
     const local = clamp01(
-      (Math.abs(scores.growthScore) + Math.abs(scores.inflationScore)) / 2
+      (Math.abs(growthScore) + Math.abs(inflationScore)) / 2
     );
     const progress = progressFromPhaseLocal(phaseKey, local);
     const pos = posOnDial(phaseKey, local);
-
-    // 下一拍：略向顺时针下一象限推一点，表示倾向
     const i = PHASE_ORDER.indexOf(phaseKey);
     const nextKey = PHASE_ORDER[(i + 1) % 4];
     const blend = 0.08 + local * 0.12;
     const nextPos = posOnDial(nextKey, blend);
-
+    const lang = (window.CycleState && window.CycleState.lang) || "zh";
     return {
       wave: base.wave,
       progress,
@@ -466,17 +425,46 @@ window.CycleKondratiev = (function () {
       level: levelFromProgress(progress),
       slope: slopeFromProgress(progress),
       country: code,
-      theme: base.theme,
+      theme: window.t ? window.t(phaseKey + "Desc") : base.theme,
       mode: "realtime",
-      scores,
+      scores: {
+        growthScore,
+        inflationScore,
+        inputs: scores.inputs,
+        smoothMonths: SCORE_SMOOTH_MONTHS,
+      },
+      lang,
     };
   }
 
-  function resolveModel(mode, country, macro, fg) {
-    if (mode === "realtime") return waveAtRealtime(macro, fg, country);
-    const m = waveAt(new Date(), country);
-    m.mode = "schematic";
-    return m;
+  /** 实时模型：宏观指标 + 多月平滑 + 零轴死区 */
+  function waveAtRealtime(macro, _fg, country) {
+    const code =
+      country || (window.CycleState && window.CycleState.country) || "US";
+    const trail = [];
+    let prevPhase = null;
+    forEachMonthlyScore(macro, (scores) => {
+      const phase = phaseFromScores(
+        scores.growthScore,
+        scores.inflationScore,
+        prevPhase
+      );
+      prevPhase = phase;
+      trail.push(scores);
+    });
+    const recent = trail.slice(-SCORE_SMOOTH_MONTHS);
+    const scores = recent.length
+      ? {
+          growthScore: avg(recent.map((s) => s.growthScore)),
+          inflationScore: avg(recent.map((s) => s.inflationScore)),
+          inputs: (recent[recent.length - 1] && recent[recent.length - 1].inputs) || {},
+        }
+      : macroScores(macro);
+    return modelFromScores(scores, code, prevPhase);
+  }
+
+  function resolveModel(_mode, country, macro, fg) {
+    return waveAtRealtime(macro, fg, country);
   }
 
   function monthKey(d) {
@@ -526,19 +514,17 @@ window.CycleKondratiev = (function () {
     if (buf.length > max) buf.splice(0, buf.length - max);
   }
 
-  /**
-   * 实时模型曲线：按月对齐多序列，约 40 年跨度；O(n) 滚动窗口
-   * （恐贪只用于最新点）
-   */
-  function realtimeSeries(macro, fg, country) {
-    const code =
-      country || (window.CycleState && window.CycleState.country) || "US";
-    const rows = mergeHistories(macro);
-    if (rows.length < 6) {
-      const now = waveAtRealtime(macro, fg, code);
-      return [{ d: String(Math.round(now.year)), v: now.level }];
-    }
+  function lastVal(buf) {
+    return buf.length ? buf[buf.length - 1].v : null;
+  }
 
+  /** 按月滚动对齐宏观序列，回调瞬时 macroScores（无恐贪） */
+  function forEachMonthlyScore(macro, onScore) {
+    const rows = mergeHistories(macro);
+    if (!rows.length) {
+      onScore(macroScores(macro), null);
+      return;
+    }
     const roll = {
       cpi: [],
       core: [],
@@ -557,8 +543,6 @@ window.CycleKondratiev = (function () {
       pmi: [],
     };
     const MAX = 36;
-    const pts = [];
-
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       pushRoll(roll.cpi, row.d, row.cpi, MAX);
@@ -578,36 +562,22 @@ window.CycleKondratiev = (function () {
       pushRoll(roll.pmi, row.d, row.pmi, MAX);
 
       const snap = {
-        cpiYoY: roll.cpi.length ? roll.cpi[roll.cpi.length - 1].v : null,
-        inflation: roll.cpi.length ? roll.cpi[roll.cpi.length - 1].v : null,
-        coreCpiYoY: roll.core.length ? roll.core[roll.core.length - 1].v : null,
-        policyRate: roll.rate.length ? roll.rate[roll.rate.length - 1].v : null,
-        ppiYoY: roll.ppi.length ? roll.ppi[roll.ppi.length - 1].v : null,
-        unrate: roll.unrate.length ? roll.unrate[roll.unrate.length - 1].v : null,
-        payrollsYoY: roll.payrolls.length
-          ? roll.payrolls[roll.payrolls.length - 1].v
-          : null,
-        indproYoY: roll.indpro.length
-          ? roll.indpro[roll.indpro.length - 1].v
-          : null,
-        retailYoY: roll.retail.length
-          ? roll.retail[roll.retail.length - 1].v
-          : null,
-        yieldCurve: roll.curve.length
-          ? roll.curve[roll.curve.length - 1].v
-          : null,
-        m2YoY: roll.m2.length ? roll.m2[roll.m2.length - 1].v : null,
-        gdpYoY: roll.gdp.length ? roll.gdp[roll.gdp.length - 1].v : null,
-        housingYoY: roll.housing.length
-          ? roll.housing[roll.housing.length - 1].v
-          : null,
-        creditYoY: roll.credit.length
-          ? roll.credit[roll.credit.length - 1].v
-          : null,
-        claims: roll.claims.length
-          ? roll.claims[roll.claims.length - 1].v
-          : null,
-        pmi: roll.pmi.length ? roll.pmi[roll.pmi.length - 1].v : null,
+        cpiYoY: lastVal(roll.cpi),
+        inflation: lastVal(roll.cpi),
+        coreCpiYoY: lastVal(roll.core),
+        policyRate: lastVal(roll.rate),
+        ppiYoY: lastVal(roll.ppi),
+        unrate: lastVal(roll.unrate),
+        payrollsYoY: lastVal(roll.payrolls),
+        indproYoY: lastVal(roll.indpro),
+        retailYoY: lastVal(roll.retail),
+        yieldCurve: lastVal(roll.curve),
+        m2YoY: lastVal(roll.m2),
+        gdpYoY: lastVal(roll.gdp),
+        housingYoY: lastVal(roll.housing),
+        creditYoY: lastVal(roll.credit),
+        claims: lastVal(roll.claims),
+        pmi: lastVal(roll.pmi),
         cpiHistory: roll.cpi.slice(),
         coreCpiHistory: roll.core.slice(),
         rateHistory: roll.rate.slice(),
@@ -624,18 +594,40 @@ window.CycleKondratiev = (function () {
         claimsHistory: roll.claims.slice(),
         pmiHistory: roll.pmi.slice(),
       };
-      const fgSnap = i === rows.length - 1 && fg ? fg : null;
-      const m = waveAtRealtime(snap, fgSnap, code);
-      pts.push({ d: row.d, v: m.level });
+      onScore(macroScores(snap), row.d);
     }
-    return pts.length ? pts : null;
   }
 
-  function seriesForMode(mode, k, macro, fg) {
-    if (mode === "realtime") {
-      return realtimeSeries(macro, fg, k.country);
-    }
-    return longWaveSeries(Math.round(k.year), k.country);
+  /**
+   * 实时模型曲线：按月对齐；分数做滚动平滑后再映射体制高度
+   */
+  function realtimeSeries(macro, _fg, country) {
+    const code =
+      country || (window.CycleState && window.CycleState.country) || "US";
+    const pts = [];
+    const scoreBuf = [];
+    let prevPhase = null;
+
+    forEachMonthlyScore(macro, (scores, d) => {
+      scoreBuf.push(scores);
+      if (scoreBuf.length > SCORE_SMOOTH_MONTHS) scoreBuf.shift();
+      const smooth = {
+        growthScore: avg(scoreBuf.map((s) => s.growthScore)),
+        inflationScore: avg(scoreBuf.map((s) => s.inflationScore)),
+        inputs: scores.inputs,
+      };
+      const m = modelFromScores(smooth, code, prevPhase);
+      prevPhase = m.phaseKey;
+      pts.push({ d: d || String(Math.round(m.year)), v: m.level });
+    });
+
+    if (pts.length >= 2) return pts;
+    const now = waveAtRealtime(macro, null, code);
+    return [{ d: String(Math.round(now.year)), v: now.level }];
+  }
+
+  function seriesForMode(_mode, k, macro, fg) {
+    return realtimeSeries(macro, fg, k && k.country);
   }
 
   return {
