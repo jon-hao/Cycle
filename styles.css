@@ -730,6 +730,8 @@ button,
 
 .hero-row .k-quad {
   width: min(100%, 280px);
+  aspect-ratio: 1;
+  height: auto;
 }
 
 .metrics,
@@ -789,13 +791,30 @@ button,
 }
 
 .skel-chart {
-  height: 180px;
-  margin-top: 8px;
+  width: min(100%, 280px);
+  aspect-ratio: 1;
+  height: auto;
+  margin: 8px auto 0;
 }
 
 .skel-gauge {
-  height: 160px;
-  margin-top: 8px;
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 340 / 210;
+  height: auto;
+  min-height: 160px;
+  margin: 0 auto;
+}
+
+.skel-select {
+  width: 108px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.metric-card.skel-card {
+  min-height: 108px;
 }
 
 .skel-list {
