@@ -19,6 +19,7 @@ import {
   relatedXnxx,
   relatedHanime,
 } from "../lib/humanityNewSources.mjs";
+import { extractPornhubDuration } from "./humanitySearch.mjs";
 
 const UA = {
   "user-agent":
@@ -145,6 +146,7 @@ function parsePornhubRelated(html, site) {
   const re = /<li\b([^>]*data-video-vkey="([a-zA-Z0-9]+)"[^>]*)>([\s\S]*?)<\/li>/gi;
   let m;
   while ((m = re.exec(block || html)) && out.length < LIMIT) {
+    const openAttrs = m[1] || "";
     const vkey = m[2];
     const body = m[3] || "";
     if (!vkey || seen.has(vkey)) continue;
@@ -164,9 +166,7 @@ function parsePornhubRelated(html, site) {
         ""
     );
     if (!thumb && !title) continue;
-    const duration = formatDuration(
-      (body.match(/class="duration"[^>]*>([^<]+)/i) || [])[1]
-    );
+    const duration = extractPornhubDuration(openAttrs, body);
     out.push({
       id: "pornhub:" + vkey,
       source: "pornhub",

@@ -559,17 +559,19 @@ window.CycleCharts = (function () {
     }
   }
 
-  /** 多序列折线；points 已对齐时可传 normalize:true 将每条起点设为 100 */
+  /** 多序列折线；legend=false 时由外部 HTML 画图例；支持触控/鼠标 scrub */
   function multiLineChart(canvas, seriesList, opts) {
     const o = Object.assign(
       {
         padL: 44,
         padR: 14,
-        padT: 28,
+        padT: 22,
         padB: 36,
         xTicks: 5,
         normalize: true,
         markers: [],
+        legend: false,
+        interactive: true,
       },
       opts || {}
     );
@@ -591,10 +593,11 @@ window.CycleCharts = (function () {
       points: normalize(s.points),
     }));
 
+    const mainLen = Math.max(...prepared.map((s) => s.points.length));
     const ctx = canvas.getContext("2d");
     let raf = 0;
     let destroyed = false;
-    const state = { t0: performance.now() };
+    const state = { idx: Math.max(0, mainLen - 1) };
 
     function draw() {
       if (destroyed) return;
@@ -631,7 +634,7 @@ window.CycleCharts = (function () {
         ctx.stroke();
       }
 
-      const n = Math.max(...prepared.map((s) => s.points.length));
+      const n = mainLen;
       prepared.forEach((s) => {
         const pts = s.points;
         ctx.beginPath();
@@ -686,33 +689,100 @@ window.CycleCharts = (function () {
         });
       }
 
-      let lx = padL;
-      const ly = 14;
-      ctx.font = "11px 'Microsoft YaHei', sans-serif";
-      ctx.textAlign = "left";
-      prepared.forEach((s) => {
-        ctx.fillStyle = s.color;
-        ctx.fillRect(lx, ly - 7, 10, 3);
+      if (o.legend) {
+        let lx = padL;
+        let ly = 14;
+        ctx.font = "11px 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "left";
+        prepared.forEach((s) => {
+          const lab = String(s.label).slice(0, 10);
+          const need = ctx.measureText(lab).width + 28;
+          if (lx + need > w - padR && lx > padL) {
+            lx = padL;
+            ly += 14;
+          }
+          ctx.fillStyle = s.color;
+          ctx.fillRect(lx, ly - 7, 10, 3);
+          ctx.fillStyle = ink;
+          ctx.fillText(lab, lx + 14, ly);
+          lx += need;
+        });
+      }
+
+      if (o.interactive && main && main.points.length) {
+        const i = Math.max(0, Math.min(main.points.length - 1, state.idx));
+        const x = padL + (iw * i) / Math.max(1, main.points.length - 1);
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + ih);
+        ctx.strokeStyle = muted;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        prepared.forEach((s) => {
+          const pi = Math.min(i, s.points.length - 1);
+          const pt = s.points[pi];
+          if (!pt) return;
+          const y = yAt(pt.v);
+          ctx.beginPath();
+          ctx.arc(x, y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = s.color;
+          ctx.fill();
+        });
+        const readouts = prepared
+          .map((s) => {
+            const pi = Math.min(i, s.points.length - 1);
+            const pt = s.points[pi];
+            return pt ? `${Number(pt.v).toFixed(1)}` : "—";
+          })
+          .join(" · ");
         ctx.fillStyle = ink;
-        const lab = String(s.label).slice(0, 10);
-        ctx.fillText(lab, lx + 14, ly);
-        lx += ctx.measureText(lab).width + 28;
-      });
+        ctx.font = "12px 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(
+          `${formatTickLabel(main.points[i].d)}  ·  ${readouts}`,
+          padL,
+          14
+        );
+      }
     }
 
-    function loop() {
-      if (destroyed) return;
-      draw();
-      raf = requestAnimationFrame(loop);
+    function posToIndex(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const padL = o.padL;
+      const padR = o.padR;
+      const iw = w - padL - padR;
+      const x = clientX - rect.left;
+      const t = (x - padL) / Math.max(1, iw);
+      const len = prepared[0] ? prepared[0].points.length : 1;
+      return Math.round(Math.max(0, Math.min(1, t)) * (len - 1));
     }
-    // 静态图不需要持续 raf；画一次即可
+
+    function onMove(e) {
+      if (!o.interactive) return;
+      const x = e.touches ? e.touches[0].clientX : e.clientX;
+      state.idx = posToIndex(x);
+      draw();
+      if (e.cancelable) e.preventDefault();
+    }
+
+    if (o.interactive) {
+      canvas.style.touchAction = "none";
+      canvas.addEventListener("mousemove", onMove);
+      canvas.addEventListener("touchmove", onMove, { passive: false });
+      canvas.addEventListener("touchstart", onMove, { passive: false });
+    }
+
     draw();
-    void state;
 
     return {
       destroy() {
         destroyed = true;
         if (raf) cancelAnimationFrame(raf);
+        canvas.removeEventListener("mousemove", onMove);
+        canvas.removeEventListener("touchmove", onMove);
+        canvas.removeEventListener("touchstart", onMove);
       },
       redraw: draw,
     };

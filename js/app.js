@@ -143,6 +143,15 @@ window.CycleSelect = (function () {
 
     return {
       setValue: (v) => setValue(v, true),
+      setDisabled(disabled) {
+        const on = !!disabled;
+        root.classList.toggle("is-disabled", on);
+        btn.disabled = on;
+        if (on) {
+          list.hidden = true;
+          root.classList.remove("open");
+        }
+      },
       refresh(opts, v) {
         options = opts;
         list.innerHTML = "";
@@ -203,7 +212,7 @@ window.CycleSelect = (function () {
     footer: document.getElementById("siteFooter"),
     indicator: document.getElementById("navIndicator"),
     refreshFab: document.getElementById("refreshFab"),
-    ptr: document.getElementById("ptrIndicator"),
+    pageRefreshFab: document.getElementById("pageRefreshFab"),
   };
 
   let langCtl = null;
@@ -274,6 +283,12 @@ window.CycleSelect = (function () {
       : window.t("autoRefreshOff") + " · " + window.t("autoRefreshHint");
     els.refreshFab.title = title;
     els.refreshFab.setAttribute("aria-label", title);
+    if (els.pageRefreshFab) {
+      els.pageRefreshFab.hidden = on;
+    }
+    if (els.footer) {
+      els.footer.classList.toggle("auto-refresh-on", on);
+    }
   }
 
   function setAutoRefresh(on) {
@@ -299,71 +314,95 @@ window.CycleSelect = (function () {
     paintRefreshFab();
   }
 
-  function wirePullToRefresh() {
-    const main = els.main;
-    let startY = 0;
-    let pulling = false;
+  function wirePageRefreshFab() {
+    if (!els.pageRefreshFab) return;
+    els.pageRefreshFab.addEventListener("click", async () => {
+      if (refreshing) return;
+      refreshing = true;
+      els.pageRefreshFab.classList.add("is-spinning");
+      try {
+        await renderPage(false, { force: true });
+        if (window.CycleBoard && window.CycleBoard.warmInBackground) {
+          window.CycleBoard.warmInBackground();
+        }
+      } finally {
+        refreshing = false;
+        els.pageRefreshFab.classList.remove("is-spinning");
+      }
+    });
+    paintRefreshFab();
+  }
 
-    main.addEventListener(
+  function wireLongPressCopy() {
+    let timer = null;
+    let startX = 0;
+    let startY = 0;
+    const CLEAR_MS = 520;
+
+    function clear() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    function textFrom(el) {
+      if (!el) return "";
+      if (el.closest("input, textarea, button, a, .sq-select, canvas, .rel-drag")) {
+        return "";
+      }
+      const t = (el.innerText || el.textContent || "").trim();
+      return t.length > 1 ? t : "";
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+      } catch (_) {}
+    }
+
+    document.addEventListener(
       "touchstart",
       (e) => {
-        if (main.scrollTop > 0 || refreshing) return;
-        startY = e.touches[0].clientY;
-        pulling = true;
+        clear();
+        if (!e.touches || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        startX = t.clientX;
+        startY = t.clientY;
+        const el = e.target;
+        const text = textFrom(el.nodeType === 3 ? el.parentElement : el);
+        if (!text) return;
+        timer = setTimeout(() => {
+          copyText(text);
+        }, CLEAR_MS);
       },
       { passive: true }
     );
-
-    main.addEventListener(
+    document.addEventListener(
       "touchmove",
       (e) => {
-        if (!pulling || refreshing) return;
-        const dy = e.touches[0].clientY - startY;
-        if (dy > 12 && main.scrollTop <= 0) {
-          if (els.ptr) {
-            els.ptr.hidden = false;
-            els.ptr.textContent = window.t("pullRefresh");
-            els.ptr.style.setProperty(
-              "--ptr-y",
-              Math.min(72, dy * 0.4) + "px"
-            );
-          }
-          if (dy > 70 && e.cancelable) e.preventDefault();
-        }
-      },
-      { passive: false }
-    );
-
-    main.addEventListener(
-      "touchend",
-      async (e) => {
-        if (!pulling) return;
-        pulling = false;
-        const dy = (e.changedTouches[0] && e.changedTouches[0].clientY) - startY;
-        if (els.ptr) {
-          els.ptr.style.setProperty("--ptr-y", "0px");
-        }
-        if (dy > 70 && main.scrollTop <= 0 && !refreshing) {
-          refreshing = true;
-          if (els.ptr) {
-            els.ptr.hidden = false;
-            els.ptr.textContent = window.t("refreshing");
-          }
-          try {
-            await renderPage(false, { force: true });
-            if (window.CycleBoard && window.CycleBoard.warmInBackground) {
-              window.CycleBoard.warmInBackground();
-            }
-          } finally {
-            refreshing = false;
-            if (els.ptr) els.ptr.hidden = true;
-          }
-        } else if (els.ptr) {
-          els.ptr.hidden = true;
+        if (!timer || !e.touches || !e.touches[0]) return;
+        const t = e.touches[0];
+        if (Math.abs(t.clientX - startX) > 10 || Math.abs(t.clientY - startY) > 10) {
+          clear();
         }
       },
       { passive: true }
     );
+    document.addEventListener("touchend", clear, { passive: true });
+    document.addEventListener("touchcancel", clear, { passive: true });
   }
 
   function moveIndicator(animate) {
@@ -537,7 +576,8 @@ window.CycleSelect = (function () {
       applyTheme();
       wire();
       wireRefreshFab();
-      wirePullToRefresh();
+      wirePageRefreshFab();
+      wireLongPressCopy();
       appReady = true;
     }
     applyLang();

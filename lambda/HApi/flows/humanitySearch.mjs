@@ -172,6 +172,40 @@ async function browseEporner(page) {
   return searchEporner("", page, "top-weekly");
 }
 
+/** Pornhub 卡片内提取时长：duration 节点、data-duration、角标时间等 */
+export function extractPornhubDuration(openAttrs, body) {
+  const card = String(openAttrs || "") + " " + String(body || "");
+  const fromNode =
+    (body.match(/class="[^"]*\bduration\b[^"]*"[^>]*>\s*([^<]+)/i) ||
+      body.match(
+        /<(?:var|span)[^>]*class="[^"]*\bduration\b[^"]*"[^>]*>\s*([^<]+)/i
+      ) ||
+      [])[1];
+  if (fromNode) return formatDuration(fromNode);
+  const dataDur =
+    (openAttrs.match(/\bdata-duration="([^"]+)"/i) ||
+      body.match(/\bdata-duration="([^"]+)"/i) ||
+      card.match(/\bdata-duration="(\d+)"/i) ||
+      [])[1];
+  if (dataDur) return formatDuration(dataDur);
+  const overlay =
+    (body.match(
+      /class="[^"]*(?:marker|time|durationOverlay|phimage)[^"]*"[^>]*>[\s]*(\d{1,2}:\d{2}(?::\d{2})?)/i
+    ) ||
+      body.match(
+        /(?:class="[^"]*duration[^"]*"|data-duration)[^>]*>[\s]*(\d{1,2}:\d{2}(?::\d{2})?)/i
+      ) ||
+      [])[1];
+  if (overlay) return formatDuration(overlay);
+  const loose = body.match(
+    />(\d{1,2}:\d{2}(?::\d{2})?)\s*<\/(?:var|span|div|i|em|b)>/
+  );
+  if (loose && /duration|marker|time|overlay/i.test(body.slice(0, loose.index + 200))) {
+    return formatDuration(loose[1]);
+  }
+  return null;
+}
+
 function isPornhubPaid(cardHtml) {
   // 注意：data-entrycode=VidPg-premVid 是统计埋点，不代表付费片；只认卡片内真实 Premium 标记
   const s = String(cardHtml || "");
@@ -219,9 +253,7 @@ function parsePornhubHtml(html, site, seen) {
         [])[1] || "Pornhub video"
     );
     if (!thumb && !preview) continue;
-    const duration = formatDuration(
-      (body.match(/class="duration"[^>]*>([^<]+)/i) || [])[1]
-    );
+    const duration = extractPornhubDuration(openAttrs, body);
     let quality = null;
     const hdThumb = (body.match(
       /class="[^"]*hd-thumbnail[^"]*"[^>]*>([^<]*)/i
