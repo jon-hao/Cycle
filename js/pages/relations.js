@@ -412,6 +412,75 @@ window.CyclePages.relations = (function () {
 
   function wireCardDrag(grid, getPins, setPins) {
     let dragEl = null;
+    let placeholder = null;
+    let originParent = null;
+    let originNext = null;
+    let offsetX = 0;
+    let offsetY = 0;
+    let pointerId = null;
+
+    function clearDragStyles(card) {
+      if (!card) return;
+      card.classList.remove("is-dragging");
+      card.style.position = "";
+      card.style.left = "";
+      card.style.top = "";
+      card.style.width = "";
+      card.style.height = "";
+      card.style.zIndex = "";
+      card.style.transform = "";
+      card.style.margin = "";
+    }
+
+    function movePlaceholder(clientY) {
+      if (!placeholder) return;
+      const cards = [...grid.querySelectorAll(".rel-card")].filter(
+        (c) => c !== dragEl && c !== placeholder
+      );
+      let target = null;
+      for (const c of cards) {
+        const r = c.getBoundingClientRect();
+        if (clientY < r.top + r.height / 2) {
+          target = c;
+          break;
+        }
+      }
+      if (target) grid.insertBefore(placeholder, target);
+      else grid.appendChild(placeholder);
+    }
+
+    function commitOrder() {
+      if (!placeholder || !dragEl) return;
+      grid.insertBefore(dragEl, placeholder);
+      placeholder.remove();
+      placeholder = null;
+      clearDragStyles(dragEl);
+      const nextOrder = [...grid.querySelectorAll(".rel-card")].map((c) =>
+        decodeURIComponent(c.dataset.symbol)
+      );
+      const pins = getPins();
+      const map = Object.fromEntries(pins.map((p) => [p.symbol, p]));
+      const reordered = nextOrder.map((s) => map[s]).filter(Boolean);
+      if (reordered.length === pins.length) {
+        setPins(reordered);
+        savePins(reordered);
+      }
+      dragEl = null;
+    }
+
+    function cancelDrag() {
+      if (!dragEl) return;
+      if (placeholder) {
+        if (originNext) originParent.insertBefore(dragEl, originNext);
+        else originParent.appendChild(dragEl);
+        placeholder.remove();
+        placeholder = null;
+      }
+      clearDragStyles(dragEl);
+      dragEl = null;
+      originParent = null;
+      originNext = null;
+    }
 
     grid.querySelectorAll("[data-drag]").forEach((handle) => {
       handle.addEventListener(
@@ -424,57 +493,64 @@ window.CyclePages.relations = (function () {
       );
       handle.addEventListener("pointerdown", (e) => {
         const card = handle.closest(".rel-card");
-        if (!card) return;
+        if (!card || dragEl) return;
         e.preventDefault();
         e.stopPropagation();
         if (window.getSelection) {
           const sel = window.getSelection();
           if (sel && sel.removeAllRanges) sel.removeAllRanges();
         }
+        const rect = card.getBoundingClientRect();
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+        pointerId = e.pointerId;
         dragEl = card;
+        originParent = card.parentElement;
+        originNext = card.nextElementSibling;
+
+        placeholder = card.cloneNode(true);
+        placeholder.classList.add("is-drag-placeholder");
+        placeholder.removeAttribute("data-symbol");
+        placeholder.style.height = rect.height + "px";
+        grid.insertBefore(placeholder, card);
+
         card.classList.add("is-dragging");
+        card.style.position = "fixed";
+        card.style.left = rect.left + "px";
+        card.style.top = rect.top + "px";
+        card.style.width = rect.width + "px";
+        card.style.height = rect.height + "px";
+        card.style.zIndex = "80";
+        card.style.margin = "0";
+        card.style.transform = "scale(1.03)";
+        document.body.appendChild(card);
+
         try {
           handle.setPointerCapture(e.pointerId);
         } catch (_) {}
       });
       handle.addEventListener("pointermove", (e) => {
-        if (!dragEl) return;
+        if (!dragEl || pointerId !== e.pointerId) return;
         e.preventDefault();
-        const cards = [...grid.querySelectorAll(".rel-card:not(.is-dragging)")];
-        const y = e.clientY;
-        let target = null;
-        for (const c of cards) {
-          const r = c.getBoundingClientRect();
-          if (y < r.top + r.height / 2) {
-            target = c;
-            break;
-          }
-        }
-        if (target) grid.insertBefore(dragEl, target);
-        else grid.appendChild(dragEl);
+        dragEl.style.left = e.clientX - offsetX + "px";
+        dragEl.style.top = e.clientY - offsetY + "px";
+        movePlaceholder(e.clientY);
       });
       function endDrag(e) {
-        if (!dragEl) return;
-        dragEl.classList.remove("is-dragging");
-        const nextOrder = [...grid.querySelectorAll(".rel-card")].map((c) =>
-          decodeURIComponent(c.dataset.symbol)
-        );
-        const pins = getPins();
-        const map = Object.fromEntries(pins.map((p) => [p.symbol, p]));
-        const reordered = nextOrder.map((s) => map[s]).filter(Boolean);
-        if (reordered.length === pins.length) {
-          setPins(reordered);
-          savePins(reordered);
-        }
-        dragEl = null;
+        if (!dragEl || (e && pointerId != null && e.pointerId !== pointerId)) return;
         try {
           if (e && handle.hasPointerCapture && handle.hasPointerCapture(e.pointerId)) {
             handle.releasePointerCapture(e.pointerId);
           }
         } catch (_) {}
+        commitOrder();
+        pointerId = null;
       }
       handle.addEventListener("pointerup", endDrag);
-      handle.addEventListener("pointercancel", endDrag);
+      handle.addEventListener("pointercancel", () => {
+        cancelDrag();
+        pointerId = null;
+      });
     });
   }
 

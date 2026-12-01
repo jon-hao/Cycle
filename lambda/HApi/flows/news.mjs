@@ -288,14 +288,15 @@ async function fetchUpstreamOnce(auth) {
     }
     const items = mapFlashes(data.data);
     if (!items.length) throw new Error("upstream empty");
-    const enriched = await enrichWithDetails(items);
+    // 列表页不阻塞详情补全：enrich 易拖到客户端超时（~55s）。
+    // 源头链接若 list 已有则保留；正文已够展示。
     return {
       flow: "news",
       source: "jin10",
       fetchedAt: new Date().toISOString(),
       appId: auth.appId,
       version: auth.version,
-      items: enriched,
+      items,
     };
   } finally {
     clearTimeout(timer);
@@ -331,12 +332,11 @@ async function fetchFlashApiFallback() {
         it.jin10Link = srcJin10DetailBase().replace(/\/$/, "") + "/" + it.id;
       if (!it.link) it.link = it.jin10Link;
     });
-    const enriched = await enrichWithDetails(items);
     return {
       flow: "news",
       source: "jin10-flash-api",
       fetchedAt: new Date().toISOString(),
-      items: enriched,
+      items,
     };
   } finally {
     clearTimeout(timer);

@@ -42,19 +42,18 @@
 
 html,
 body,
-.app-shell,
-.app-shell * {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+body * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
 }
 
 input,
 textarea,
 [contenteditable="true"] {
-  -webkit-user-select: text;
-  user-select: text;
-  -webkit-touch-callout: default;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
 }
 
 html,
@@ -1521,6 +1520,15 @@ button,
   color: var(--muted);
 }
 
+button.empty-retry {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
 .tiny {
   font-size: 0.78rem;
 }
@@ -2136,8 +2144,24 @@ form.login-card[hidden] {
 }
 
 .rel-card.is-dragging {
-  opacity: 0.72;
-  box-shadow: 0 8px 24px rgba(21, 32, 51, 0.14);
+  opacity: 0.98;
+  box-shadow: 0 18px 40px rgba(21, 32, 51, 0.28);
+  transform: scale(1.03);
+  z-index: 40;
+  cursor: grabbing;
+  touch-action: none;
+  pointer-events: none;
+}
+
+.rel-card.is-drag-placeholder {
+  opacity: 0.28;
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.rel-card.is-drag-placeholder * {
+  visibility: hidden;
 }
 
 .rel-card-tools {
@@ -2277,50 +2301,6 @@ form.login-card[hidden] {
   height: 3px;
   border-radius: 2px;
   flex-shrink: 0;
-}
-
-.footer-spacer {
-  width: 52px;
-  height: 52px;
-  flex-shrink: 0;
-  pointer-events: none;
-  visibility: hidden;
-}
-
-.site-footer.auto-refresh-on .footer-spacer {
-  display: none;
-}
-
-.page-refresh-fab {
-  pointer-events: auto;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: 1px solid var(--glass-border);
-  background: var(--glass);
-  backdrop-filter: blur(18px) saturate(1.35);
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
-  box-shadow: 0 10px 30px rgba(21, 32, 51, 0.12);
-  color: var(--ink);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.page-refresh-fab[hidden] {
-  display: none !important;
-}
-
-.page-refresh-fab.is-spinning svg {
-  animation: page-refresh-spin 0.8s linear infinite;
-}
-
-@keyframes page-refresh-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .rel-detail-chart {
