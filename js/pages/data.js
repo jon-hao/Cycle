@@ -340,30 +340,40 @@ window.CyclePages.data = (function () {
     ];
   }
 
-  function skeleton() {
+  function bodySkeleton(code) {
+    const skelMetric = () =>
+      `<div class="metric-card skel-card"><div class="skel-line w60"></div><div class="skel-line w40 big"></div><div class="skel-line w80"></div></div>`;
+    const primaryCount = code === "US" ? 5 : 4;
+    const extraCount = code === "CN" ? 8 : code === "US" ? 10 : 0;
     return `
-      <div class="data-country-bar">
-        <span class="card-label">${window.t("country")}</span>
-        <div class="sq-select" id="dataCountrySelect" data-value="${window.CycleState.country}"></div>
-      </div>
       <div class="hero-row">
         <section class="panel k-panel skel-card">
-          <div class="panel-head"><h2 class="card-title">${window.t("kondratiev")}</h2></div>
-          <div class="skel-block skel-chart"></div>
+          <div class="panel-head">
+            <h2 class="card-title">${window.t("kondratiev")}</h2>
+            <div class="skel-block skel-select" aria-hidden="true"></div>
+          </div>
+          <div class="skel-block skel-chart" aria-hidden="true"></div>
         </section>
         <section class="metric-card fg-card skel-card">
-          <div class="metric-top"><span class="card-title">${window.t("fearGreed")}</span><span class="metric-open card-date">${window.t("openChart")}</span></div>
-          <div class="skel-block skel-gauge"></div>
+          <div class="metric-top"><span class="card-title">${
+            code === "CN" ? window.t("fearGreedCN") : window.t("fearGreed")
+          }</span><span class="metric-open card-date">${window.t("openChart")}</span></div>
+          <div class="fg-gauge-wrap"><div class="skel-block skel-gauge" aria-hidden="true"></div></div>
         </section>
       </div>
       <section class="metrics metrics-grid">
-        ${[1, 2, 3, 4]
-          .map(
-            () =>
-              `<div class="metric-card skel-card"><div class="skel-line w60"></div><div class="skel-line w40 big"></div><div class="skel-line w80"></div></div>`
-          )
-          .join("")}
-      </section>`;
+        ${Array.from({ length: primaryCount }, skelMetric).join("")}
+      </section>
+      ${
+        extraCount
+          ? `<h3 class="section-label card-label">${window.t(
+              code === "CN" ? "cnExtras" : "usExtras"
+            )}</h3>
+      <section class="metrics metrics-grid">
+        ${Array.from({ length: extraCount }, skelMetric).join("")}
+      </section>`
+          : ""
+      }`;
   }
 
   function kModelOptions() {
@@ -374,17 +384,58 @@ window.CyclePages.data = (function () {
   }
 
   let mem = null;
+  let countryCtl = null;
+
+  function ensureShell(root) {
+    let bar = root.querySelector("#dataCountryBar");
+    let body = root.querySelector("#dataBody");
+    if (bar && body) {
+      const label = bar.querySelector(".card-label");
+      if (label) label.textContent = window.t("country");
+      if (countryCtl && countryCtl.refresh) {
+        countryCtl.refresh(countryOptions(), window.CycleState.country);
+      }
+      return { bar, body };
+    }
+    root.innerHTML = `
+      <div class="data-country-bar" id="dataCountryBar">
+        <span class="card-label">${window.t("country")}</span>
+        <div class="sq-select" id="dataCountrySelect" data-value="${window.CycleState.country}"></div>
+      </div>
+      <div id="dataBody"></div>`;
+    bar = root.querySelector("#dataCountryBar");
+    body = root.querySelector("#dataBody");
+    const countryEl = root.querySelector("#dataCountrySelect");
+    countryCtl = window.CycleSelect.mount(
+      countryEl,
+      countryOptions(),
+      window.CycleState.country,
+      (v) => {
+        if (v === window.CycleState.country) return;
+        window.CycleState.country = v;
+        localStorage.setItem("cycle-country", v);
+        mem = null;
+        render(root, { force: true });
+      }
+    );
+    return { bar, body };
+  }
 
   async function render(root, opts) {
     const soft = opts && opts.soft;
     const force = opts && opts.force;
-    root.innerHTML = skeleton();
+    const { body } = ensureShell(root);
     const code = window.CycleState.country;
     const mode = window.CycleState.kModel || "realtime";
+    if (countryCtl && countryCtl.setValue) countryCtl.setValue(code);
 
     let macro;
     let fg;
-    if (soft && !force && mem && mem.code === code && mem.macro) {
+    const canSoft = soft && !force && mem && mem.code === code && mem.macro;
+    if (!canSoft) {
+      body.innerHTML = bodySkeleton(code);
+    }
+    if (canSoft) {
       macro = mem.macro;
       fg = mem.fg;
     } else {
@@ -396,14 +447,14 @@ window.CyclePages.data = (function () {
         mem = { code, macro, fg };
       } catch (e) {
         mem = null;
-        root.innerHTML = `<div class="empty">${window.t("loadError")}<br/><span class="tiny">${escapeHtml(
+        body.innerHTML = `<div class="empty">${window.t("loadError")}<br/><span class="tiny">${escapeHtml(
           String(e && e.message ? e.message : e)
         )}</span></div>`;
         return;
       }
     }
     if (!macro && !fg) {
-      root.innerHTML = `<div class="empty">${window.t("loadError")}</div>`;
+      body.innerHTML = `<div class="empty">${window.t("loadError")}</div>`;
       return;
     }
 
@@ -417,11 +468,7 @@ window.CyclePages.data = (function () {
 
     const fgVal = fg ? Math.round(fg.value) : null;
     const trend = fg ? fgTrend(fg.history) : 0;
-    root.innerHTML = `
-      <div class="data-country-bar">
-        <span class="card-label">${window.t("country")}</span>
-        <div class="sq-select" id="dataCountrySelect" data-value="${code}"></div>
-      </div>
+    body.innerHTML = `
       <div class="hero-row">
         <section class="panel k-panel" id="kPanel">
           <div class="panel-head">
@@ -590,19 +637,8 @@ window.CyclePages.data = (function () {
       }
     `;
 
-    const countryEl = root.querySelector("#dataCountrySelect");
-    if (countryEl) {
-      window.CycleSelect.mount(countryEl, countryOptions(), code, (v) => {
-        if (v === window.CycleState.country) return;
-        window.CycleState.country = v;
-        localStorage.setItem("cycle-country", v);
-        mem = null;
-        render(root, { force: true });
-      });
-    }
-
     window.CycleSelect.mount(
-      root.querySelector("#kModelSelect"),
+      body.querySelector("#kModelSelect"),
       kModelOptions(),
       mode,
       (v) => {
