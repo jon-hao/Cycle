@@ -80,13 +80,8 @@ window.CycleBoard = (function () {
       api.fetchCalendar(from, to, "US").catch(() => null),
       api.fetchCalendar(from, to, "CN").catch(() => null),
     ])
-      .then(async ([macroUS, macroCN, fgUS, fgCN, calUS, calCN]) => {
-        let newsUS = null;
-        let newsCN = null;
-        try {
-          newsUS = await api.fetchImportantNews("US");
-          newsCN = await api.fetchImportantNews("CN");
-        } catch (_) {}
+      .then(([macroUS, macroCN, fgUS, fgCN, calUS, calCN]) => {
+        // 新闻不预热，避免与见闻页首屏抢同一慢请求
         mem = {
           at: Date.now(),
           country: (window.CycleState && window.CycleState.country) || "US",
@@ -106,8 +101,8 @@ window.CycleBoard = (function () {
                   kind: fgCN.kind,
                 }
               : null,
-          newsUS: snapshotNews(newsUS),
-          newsCN: snapshotNews(newsCN),
+          newsUS: [],
+          newsCN: [],
           calendarUS: snapshotCal(calUS),
           calendarCN: snapshotCal(calCN),
         };

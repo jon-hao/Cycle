@@ -29,6 +29,7 @@ window.CycleState = {
     "cycle-token",
     "cycle-email",
     "cycle-relations-pins",
+    "cycle-page",
   ]);
   try {
     const drop = [];
@@ -212,12 +213,10 @@ window.CycleSelect = (function () {
     footer: document.getElementById("siteFooter"),
     indicator: document.getElementById("navIndicator"),
     refreshFab: document.getElementById("refreshFab"),
-    pageRefreshFab: document.getElementById("pageRefreshFab"),
   };
 
   let langCtl = null;
   let loginLangCtl = null;
-  let refreshing = false;
   let autoTimer = null;
   let appReady = false;
   // 金十快讯近实时；3 分钟兼顾新鲜度与 Lambda 免费额度（开开关约 480 次/页/天）
@@ -283,12 +282,6 @@ window.CycleSelect = (function () {
       : window.t("autoRefreshOff") + " · " + window.t("autoRefreshHint");
     els.refreshFab.title = title;
     els.refreshFab.setAttribute("aria-label", title);
-    if (els.pageRefreshFab) {
-      els.pageRefreshFab.hidden = on;
-    }
-    if (els.footer) {
-      els.footer.classList.toggle("auto-refresh-on", on);
-    }
   }
 
   function setAutoRefresh(on) {
@@ -310,25 +303,6 @@ window.CycleSelect = (function () {
     if (!els.refreshFab) return;
     els.refreshFab.addEventListener("click", () => {
       setAutoRefresh(!window.CycleState.autoRefresh);
-    });
-    paintRefreshFab();
-  }
-
-  function wirePageRefreshFab() {
-    if (!els.pageRefreshFab) return;
-    els.pageRefreshFab.addEventListener("click", async () => {
-      if (refreshing) return;
-      refreshing = true;
-      els.pageRefreshFab.classList.add("is-spinning");
-      try {
-        await renderPage(false, { force: true });
-        if (window.CycleBoard && window.CycleBoard.warmInBackground) {
-          window.CycleBoard.warmInBackground();
-        }
-      } finally {
-        refreshing = false;
-        els.pageRefreshFab.classList.remove("is-spinning");
-      }
     });
     paintRefreshFab();
   }
@@ -419,6 +393,23 @@ window.CycleSelect = (function () {
   let pageRenderSeq = 0;
   const VALID_PAGES = ["data", "relations", "insight"];
 
+  function resolvePageFromHash() {
+    const h = (location.hash || "").replace(/^#/, "");
+    if (VALID_PAGES.includes(h)) return h;
+    if (h === "news" || h === "calendar") return "insight";
+    try {
+      const saved = localStorage.getItem("cycle-page");
+      if (VALID_PAGES.includes(saved)) return saved;
+    } catch (_) {}
+    return "data";
+  }
+
+  function persistPage(page) {
+    try {
+      localStorage.setItem("cycle-page", page);
+    } catch (_) {}
+  }
+
   async function renderPage(withFx, opts) {
     const seq = ++pageRenderSeq;
     const page = window.CycleState.page;
@@ -446,10 +437,16 @@ window.CycleSelect = (function () {
         if (seq === pageRenderSeq) {
           const msg = String(e && e.message ? e.message : e);
           els.main.innerHTML =
-            `<div class="empty">${window.t("loadError")}<br/><span class="tiny">${msg
+            `<button type="button" class="empty empty-retry" data-page-retry>${window.t("loadError")}<br/><span class="tiny">${msg
               .replace(/&/g, "&amp;")
               .replace(/</g, "&lt;")
-              .replace(/>/g, "&gt;")}</span></div>`;
+              .replace(/>/g, "&gt;")}</span></button>`;
+          const retry = els.main.querySelector("[data-page-retry]");
+          if (retry) {
+            retry.addEventListener("click", () =>
+              renderPage(false, { force: true })
+            );
+          }
         }
       }
     }
@@ -458,10 +455,11 @@ window.CycleSelect = (function () {
   function setPage(page) {
     if (window.CycleState.page === page) return;
     window.CycleState.page = page;
+    persistPage(page);
     if (location.hash.replace(/^#/, "") !== page) {
       location.hash = page;
     }
-    // footer 切换复用内存，不重复拉网；自动刷新 / 下拉 / 换国家才 force
+    // footer 切换复用内存，不重复拉网；自动刷新 / 换国家才 force
     renderPage(true, { soft: true });
   }
 
@@ -530,15 +528,10 @@ window.CycleSelect = (function () {
     });
 
     window.addEventListener("hashchange", () => {
-      const h = (location.hash || "#data").replace("#", "");
-      const page =
-        VALID_PAGES.includes(h)
-          ? h
-          : h === "news" || h === "calendar"
-            ? "insight"
-            : "data";
+      const page = resolvePageFromHash();
       if (window.CycleState.page !== page) {
         window.CycleState.page = page;
+        persistPage(page);
         renderPage(true, { soft: true });
       }
     });
@@ -576,7 +569,6 @@ window.CycleSelect = (function () {
       applyTheme();
       wire();
       wireRefreshFab();
-      wirePageRefreshFab();
       wireLongPressCopy();
       appReady = true;
     }
@@ -586,10 +578,12 @@ window.CycleSelect = (function () {
       window.CycleLLM.resumeIfNeeded();
     }
 
-    // 进入应用默认落在数据页；之后可由 footer / hash 切换
-    window.CycleState.page = "data";
-    if (location.hash.replace(/^#/, "") !== "data") {
-      location.hash = "data";
+    // 刷新后回到上次页面（hash 优先，其次 localStorage）
+    const page = resolvePageFromHash();
+    window.CycleState.page = page;
+    persistPage(page);
+    if (location.hash.replace(/^#/, "") !== page) {
+      location.hash = page;
     }
 
     await renderPage(false);

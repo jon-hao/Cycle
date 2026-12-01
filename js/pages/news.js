@@ -141,9 +141,17 @@ window.CyclePages.news = (function () {
         mem = { list: raw };
       } catch (e) {
         if (seq !== renderSeq) return;
-        box.innerHTML = `<div class="empty">${window.t("loadError")}<br/><span class="tiny">${escapeHtml(
+        box.innerHTML = `<button type="button" class="empty empty-retry" data-news-retry>${window.t(
+          "loadError"
+        )}<br/><span class="tiny">${escapeHtml(
           String(e && e.message ? e.message : e)
-        )}</span></div>`;
+        )}</span></button>`;
+        const retry = box.querySelector("[data-news-retry]");
+        if (retry) {
+          retry.addEventListener("click", () =>
+            render(root, { soft: false, force: true, embedded })
+          );
+        }
         return;
       }
     }
