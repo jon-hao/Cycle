@@ -15,7 +15,6 @@ window.CycleState = {
     return "zh";
   })(),
   theme: localStorage.getItem("cycle-theme") || "light",
-  kModel: "realtime",
   page: "data",
   autoRefresh: false,
 };
