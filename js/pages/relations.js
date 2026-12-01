@@ -288,6 +288,7 @@ window.CyclePages.relations = (function () {
     let current = analysis;
     let chartCtl = null;
     let periodBusy = false;
+    let periodCtl = null;
 
     function periodOptions() {
       return [
@@ -297,9 +298,21 @@ window.CyclePages.relations = (function () {
       ];
     }
 
+    function legendHtml(seriesList) {
+      return `<div class="rel-chart-legend" aria-hidden="true">${seriesList
+        .map(
+          (s) =>
+            `<span class="rel-leg-item"><i style="background:${escapeHtml(
+              s.color
+            )}"></i>${escapeHtml(s.label)}</span>`
+        )
+        .join("")}</div>`;
+    }
+
     async function applyPeriod(next) {
       if (!next || next === period || periodBusy) return;
       periodBusy = true;
+      if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(true);
       period = next;
       asset.period = period;
       const sheet = document.getElementById("sheet");
@@ -311,8 +324,11 @@ window.CyclePages.relations = (function () {
         current = await analyzeAsset(asset);
         if (typeof onPeriodChange === "function") onPeriodChange(asset, current);
         paintModal();
-      } finally {
+      } catch (_) {
         periodBusy = false;
+        if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(false);
+        const note = document.querySelector(".rel-ai-note");
+        if (note) note.textContent = window.t("loadError");
       }
     }
 
@@ -340,6 +356,7 @@ window.CyclePages.relations = (function () {
           <span class="card-label">${window.t("kSpan")}</span>
           <div class="sq-select rel-period-select" id="relPeriodSelect" data-value="${period}"></div>
         </div>
+        ${legendHtml(seriesList)}
         <canvas class="chart rel-detail-chart" id="relDetailChart" height="260"></canvas>
         <div class="rel-detail-factors">
           <h3 class="card-label">${window.t("relationsFactors")}</h3>
@@ -351,9 +368,10 @@ window.CyclePages.relations = (function () {
 
       const periodEl = document.getElementById("relPeriodSelect");
       if (periodEl && window.CycleSelect) {
-        window.CycleSelect.mount(periodEl, periodOptions(), period, (v) => {
+        periodCtl = window.CycleSelect.mount(periodEl, periodOptions(), period, (v) => {
           applyPeriod(v);
         });
+        if (periodBusy && periodCtl.setDisabled) periodCtl.setDisabled(true);
       }
 
       requestAnimationFrame(() => {
@@ -363,7 +381,12 @@ window.CyclePages.relations = (function () {
           normalize: true,
           markers: current.markers || [],
           xTicks: 6,
+          legend: false,
+          interactive: true,
+          padT: 28,
         });
+        periodBusy = false;
+        if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(false);
       });
     }
 
@@ -389,23 +412,34 @@ window.CyclePages.relations = (function () {
 
   function wireCardDrag(grid, getPins, setPins) {
     let dragEl = null;
-    let startY = 0;
-    let originIndex = -1;
 
     grid.querySelectorAll("[data-drag]").forEach((handle) => {
+      handle.addEventListener(
+        "touchstart",
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        },
+        { passive: false }
+      );
       handle.addEventListener("pointerdown", (e) => {
         const card = handle.closest(".rel-card");
         if (!card) return;
         e.preventDefault();
         e.stopPropagation();
+        if (window.getSelection) {
+          const sel = window.getSelection();
+          if (sel && sel.removeAllRanges) sel.removeAllRanges();
+        }
         dragEl = card;
-        originIndex = [...grid.children].indexOf(card);
-        startY = e.clientY;
         card.classList.add("is-dragging");
-        handle.setPointerCapture(e.pointerId);
+        try {
+          handle.setPointerCapture(e.pointerId);
+        } catch (_) {}
       });
       handle.addEventListener("pointermove", (e) => {
         if (!dragEl) return;
+        e.preventDefault();
         const cards = [...grid.querySelectorAll(".rel-card:not(.is-dragging)")];
         const y = e.clientY;
         let target = null;
@@ -433,12 +467,11 @@ window.CyclePages.relations = (function () {
           savePins(reordered);
         }
         dragEl = null;
-        originIndex = -1;
-        void startY;
-        void originIndex;
-        if (e && handle.hasPointerCapture && handle.hasPointerCapture(e.pointerId)) {
-          handle.releasePointerCapture(e.pointerId);
-        }
+        try {
+          if (e && handle.hasPointerCapture && handle.hasPointerCapture(e.pointerId)) {
+            handle.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
       }
       handle.addEventListener("pointerup", endDrag);
       handle.addEventListener("pointercancel", endDrag);
