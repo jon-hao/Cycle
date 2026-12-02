@@ -55,6 +55,41 @@ window.CycleCharts = (function () {
     });
   }
 
+  /**
+   * 对数线性去趋势：去掉长期上涨斜坡，只留相对趋势的高低
+   * aligned: (number|null)[]
+   */
+  function detrendLogAligned(aligned) {
+    const xs = [];
+    const ys = [];
+    (aligned || []).forEach((v, i) => {
+      const n = Number(v);
+      if (v == null || Number.isNaN(n) || n <= 0) return;
+      xs.push(i);
+      ys.push(Math.log(n));
+    });
+    if (ys.length < 3) return (aligned || []).slice();
+    let sumX = 0;
+    let sumY = 0;
+    let sumXX = 0;
+    let sumXY = 0;
+    for (let k = 0; k < ys.length; k++) {
+      sumX += xs[k];
+      sumY += ys[k];
+      sumXX += xs[k] * xs[k];
+      sumXY += xs[k] * ys[k];
+    }
+    const n = ys.length;
+    const den = n * sumXX - sumX * sumX || 1;
+    const b = (n * sumXY - sumX * sumY) / den;
+    const a = (sumY - b * sumX) / n;
+    return (aligned || []).map((v, i) => {
+      const num = Number(v);
+      if (v == null || Number.isNaN(num) || num <= 0) return null;
+      return Math.log(num) - (a + b * i);
+    });
+  }
+
   function lineChart(canvas, points, opts) {
     const o = Object.assign(
       {
@@ -115,10 +150,15 @@ window.CycleCharts = (function () {
       const yAt = (v) => padT + ih - ((v - min) / span) * ih;
       const crossesZero = min < 0 && max > 0;
       const ov = o.overlay;
-      const ovAligned =
+      const ovRawAligned =
         ov && ov.points && ov.points.length
           ? alignOverlayToMain(points, ov.points)
           : null;
+      const ovMode = (ov && ov.mode) || "minmax";
+      const ovAligned =
+        ovRawAligned && ovMode === "detrend"
+          ? detrendLogAligned(ovRawAligned)
+          : ovRawAligned;
       const ovVals = ovAligned
         ? ovAligned.filter((v) => v != null && !Number.isNaN(v))
         : [];
@@ -244,7 +284,17 @@ window.CycleCharts = (function () {
       let readout = `${formatTickLabel(cur.p.d)}  ·  ${cur.p.v.toFixed(2)}${yUnit}`;
       if (ovAligned && ovAligned[i] != null) {
         const lab = (ov && ov.label) || "";
-        readout += `  ·  ${lab ? lab + " " : ""}${Number(ovAligned[i]).toFixed(0)}`;
+        if (ovMode === "detrend") {
+          const resid = Number(ovAligned[i]);
+          const sign = resid > 0 ? "+" : "";
+          const raw =
+            ovRawAligned && ovRawAligned[i] != null
+              ? ` · ${Math.round(Number(ovRawAligned[i]))}`
+              : "";
+          readout += `  ·  ${lab ? lab + " " : ""}${sign}${resid.toFixed(2)}${raw}`;
+        } else {
+          readout += `  ·  ${lab ? lab + " " : ""}${Number(ovAligned[i]).toFixed(0)}`;
+        }
       }
       ctx.fillText(readout, padL, 16);
 
