@@ -387,6 +387,7 @@ window.CyclePages.data = (function () {
                 points: equitySeries,
                 color: equityMeta.color,
                 label: equityMeta.label,
+                mode: "detrend",
               }
             : null,
         });

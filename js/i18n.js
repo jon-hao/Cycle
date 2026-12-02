@@ -48,7 +48,8 @@ window.CycleI18n = {
     waveTrendFlat: "持平",
     waveEquityUS: "标普500",
     waveEquityCN: "沪深300",
-    waveEquityNote: "虚线为权益指数（独立纵轴缩放，只对照形态，不是同一刻度）。",
+    waveEquityNote:
+      "虚线为权益对数去趋势（去掉长期上涨斜坡，只看相对趋势高低）；读数里附原始点位。",
     waveRegimeLine: "体制",
     kSpan: "跨度",
     span10y: "10年",
@@ -248,7 +249,8 @@ window.CycleI18n = {
     waveTrendFlat: "持平",
     waveEquityUS: "標普500",
     waveEquityCN: "滬深300",
-    waveEquityNote: "虛線為權益指數（獨立縱軸縮放，只對照形態，不是同一刻度）。",
+    waveEquityNote:
+      "虛線為權益對數去趨勢（去掉長期上漲斜坡，只看相對趨勢高低）；讀數裡附原始點位。",
     waveRegimeLine: "體制",
     kSpan: "跨度",
     span10y: "10年",
@@ -448,7 +450,8 @@ window.CycleI18n = {
     waveTrendFlat: "Flat",
     waveEquityUS: "S&P 500",
     waveEquityCN: "CSI 300",
-    waveEquityNote: "Dashed line = equity index (independent scale; shape compare only).",
+    waveEquityNote:
+      "Dashed = log-detrended equity (secular uptrend removed); readout still shows raw level.",
     waveRegimeLine: "Regime",
     kSpan: "Span",
     span10y: "10Y",
