@@ -55,11 +55,8 @@ window.CycleCharts = (function () {
     });
   }
 
-  /**
-   * 对数线性去趋势：去掉长期上涨斜坡，只留相对趋势的高低
-   * aligned: (number|null)[]
-   */
-  function detrendLogAligned(aligned) {
+  /** 拟合对数线性趋势 logP = a + b·i；返回 {a,b} 或 null */
+  function fitLogTrend(aligned) {
     const xs = [];
     const ys = [];
     (aligned || []).forEach((v, i) => {
@@ -68,7 +65,7 @@ window.CycleCharts = (function () {
       xs.push(i);
       ys.push(Math.log(n));
     });
-    if (ys.length < 3) return (aligned || []).slice();
+    if (ys.length < 3) return null;
     let sumX = 0;
     let sumY = 0;
     let sumXX = 0;
@@ -83,10 +80,28 @@ window.CycleCharts = (function () {
     const den = n * sumXX - sumX * sumX || 1;
     const b = (n * sumXY - sumX * sumY) / den;
     const a = (sumY - b * sumX) / n;
+    return { a, b };
+  }
+
+  /** 对数线性去趋势残差 */
+  function detrendLogAligned(aligned) {
+    const fit = fitLogTrend(aligned);
+    if (!fit) return (aligned || []).slice();
     return (aligned || []).map((v, i) => {
       const num = Number(v);
       if (v == null || Number.isNaN(num) || num <= 0) return null;
-      return Math.log(num) - (a + b * i);
+      return Math.log(num) - (fit.a + fit.b * i);
+    });
+  }
+
+  /** 长期上涨斜坡（还原到价格空间） */
+  function logTrendPriceAligned(aligned) {
+    const fit = fitLogTrend(aligned);
+    if (!fit) return (aligned || []).map(() => null);
+    return (aligned || []).map((v, i) => {
+      const num = Number(v);
+      if (v == null || Number.isNaN(num) || num <= 0) return null;
+      return Math.exp(fit.a + fit.b * i);
     });
   }
 
@@ -155,13 +170,24 @@ window.CycleCharts = (function () {
           ? alignOverlayToMain(points, ov.points)
           : null;
       const ovMode = (ov && ov.mode) || "minmax";
+      const ovTrendAligned =
+        ovRawAligned && (ovMode === "priceTrend" || ovMode === "detrend")
+          ? logTrendPriceAligned(ovRawAligned)
+          : null;
       const ovAligned =
         ovRawAligned && ovMode === "detrend"
           ? detrendLogAligned(ovRawAligned)
           : ovRawAligned;
-      const ovVals = ovAligned
-        ? ovAligned.filter((v) => v != null && !Number.isNaN(v))
-        : [];
+      const ovScaleSrc =
+        ovMode === "priceTrend" && ovTrendAligned
+          ? []
+              .concat(ovAligned || [])
+              .concat(ovTrendAligned || [])
+              .filter((v) => v != null && !Number.isNaN(v))
+          : ovAligned
+            ? ovAligned.filter((v) => v != null && !Number.isNaN(v))
+            : [];
+      const ovVals = ovScaleSrc;
       const ovMin = ovVals.length ? Math.min(...ovVals) : 0;
       const ovMax = ovVals.length ? Math.max(...ovVals) : 1;
       const ovSpan = ovMax - ovMin || 1;
@@ -217,11 +243,14 @@ window.CycleCharts = (function () {
       }
       ctx.fill();
 
-      // 权益叠加：独立纵轴缩放，虚线，形态对照
-      if (ovAligned && ovVals.length >= 2) {
+      // 权益叠加：独立纵轴；priceTrend 时另画长期上涨斜坡
+      function strokeAligned(arr, style) {
+        if (!arr) return;
+        const ok = arr.filter((v) => v != null && !Number.isNaN(v));
+        if (ok.length < 2) return;
         ctx.beginPath();
         let started = false;
-        ovAligned.forEach((v, i) => {
+        arr.forEach((v, i) => {
           if (v == null || Number.isNaN(v)) {
             started = false;
             return;
@@ -235,11 +264,29 @@ window.CycleCharts = (function () {
             ctx.lineTo(x, y);
           }
         });
-        ctx.strokeStyle = (ov && ov.color) || "#6b7280";
-        ctx.lineWidth = 1.7;
-        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = style.color;
+        ctx.lineWidth = style.width;
+        ctx.setLineDash(style.dash || []);
         ctx.stroke();
         ctx.setLineDash([]);
+      }
+      if (ovAligned && ovVals.length >= 2) {
+        strokeAligned(ovAligned, {
+          color: (ov && ov.color) || "#6b7280",
+          width: 1.7,
+          dash: [5, 4],
+        });
+      }
+      if (
+        ovMode === "priceTrend" &&
+        ovTrendAligned &&
+        ovTrendAligned.some((v) => v != null)
+      ) {
+        strokeAligned(ovTrendAligned, {
+          color: (ov && ov.trendColor) || "#9ca3af",
+          width: 1.35,
+          dash: [2, 3],
+        });
       }
 
       if (o.blinkAt != null && xy[blinkIdx]) {
@@ -293,7 +340,11 @@ window.CycleCharts = (function () {
               : "";
           readout += `  ·  ${lab ? lab + " " : ""}${sign}${resid.toFixed(2)}${raw}`;
         } else {
-          readout += `  ·  ${lab ? lab + " " : ""}${Number(ovAligned[i]).toFixed(0)}`;
+          const px =
+            ovMode === "priceTrend" && ovRawAligned && ovRawAligned[i] != null
+              ? ovRawAligned[i]
+              : ovAligned[i];
+          readout += `  ·  ${lab ? lab + " " : ""}${Math.round(Number(px))}`;
         }
       }
       ctx.fillText(readout, padL, 16);

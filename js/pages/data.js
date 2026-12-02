@@ -242,39 +242,6 @@ window.CyclePages.data = (function () {
     const phaseColor =
       (window.CyclePhaseColor && window.CyclePhaseColor[k.phaseKey]) ||
       "#0f6e56";
-    const explain =
-      (window.CycleKondratiev.explainRegime &&
-        window.CycleKondratiev.explainRegime(k)) ||
-      {};
-    const gScore = explain.growthScore;
-    const iScore = explain.inflationScore;
-    const scoreRow =
-      gScore != null && iScore != null
-        ? `<div class="wave-score-row">
-            <span><em>${window.t("waveScoreGrowth")}</em> ${fmt(gScore, 2)}</span>
-            <span><em>${window.t("waveScoreInflation")}</em> ${fmt(iScore, 2)}</span>
-          </div>`
-        : "";
-    const driversHtml =
-      explain.drivers && explain.drivers.length
-        ? `<div class="wave-drivers-block">
-            <div class="wave-drivers-lab">${window.t("waveDrivers")}</div>
-            <ul class="wave-drivers">${explain.drivers
-              .map((d) => `<li>${escapeHtml(d)}</li>`)
-              .join("")}</ul>
-          </div>`
-        : "";
-    const wavePayload = Object.assign({}, aiPayload || {}, {
-      summary: explain.summary || "",
-      drivers: (explain.drivers || []).join("；"),
-      chartNote: explain.chartNote || "",
-      method: explain.method || "",
-      profile: (k.scores && k.scores.profile) || "",
-      level: k.level,
-      slope: k.slope,
-      progress:
-        k.progress != null ? Math.round(Number(k.progress) * 100) : null,
-    });
 
     window.CycleUI.openModal(`
       <div class="sheet-head"><h2 class="card-title">${window.t("kondratiev")}</h2><button type="button" class="icon-btn" data-close>×</button></div>
@@ -291,50 +258,10 @@ window.CyclePages.data = (function () {
         <canvas class="chart" id="waveChart" height="220"></canvas>
         <div id="waveTrendSlot"></div>
       </div>
-      <div class="wave-phase-legend" aria-hidden="true">
-        <span class="wave-phase-legend-lab">${window.t("wavePhaseColors")}</span>
-        <span><i style="background:${window.CyclePhaseColor.spring}"></i>${window.t("springShort")}</span>
-        <span><i style="background:${window.CyclePhaseColor.summer}"></i>${window.t("summerShort")}</span>
-        <span><i style="background:${window.CyclePhaseColor.autumn}"></i>${window.t("autumnShort")}</span>
-        <span><i style="background:${window.CyclePhaseColor.winter}"></i>${window.t("winterShort")}</span>
-      </div>
       <div class="wave-overlay-legend" id="waveOverlayLegend" hidden>
         <span><i class="wave-leg-solid" style="background:${phaseColor}"></i>${window.t("waveRegimeLine")}</span>
         <span><i class="wave-leg-dash"></i><span id="waveEquityLab"></span></span>
-      </div>
-      <p class="term-note card-content" id="waveEquityNote" hidden>${window.t("waveEquityNote")}</p>
-      <div class="wave-explain">
-        <div class="wave-now">
-          <span class="wave-now-dot" style="background:${phaseColor}"></span>
-          <div class="wave-now-text">
-            <div class="wave-now-title">${window.t("kNowPhase")} · ${escapeHtml(explain.phase || "")}
-              <span class="wave-now-next">${window.t("kHeading")} → ${escapeHtml(explain.next || "")}</span>
-            </div>
-            <p class="wave-now-desc">${escapeHtml(explain.summary || "")}</p>
-            ${
-              explain.portfolio
-                ? `<p class="wave-now-port">${window.t("kPortfolio")}：${escapeHtml(explain.portfolio)}</p>`
-                : ""
-            }
-            ${scoreRow}
-          </div>
-        </div>
-        ${driversHtml}
-        ${
-          explain.chartNote
-            ? `<p class="term-note card-content">${escapeHtml(explain.chartNote)}</p>`
-            : ""
-        }
-        ${
-          explain.axisNote
-            ? `<p class="term-note card-content">${escapeHtml(explain.axisNote)}</p>`
-            : ""
-        }
-        ${
-          explain.method
-            ? `<p class="term-note card-content">${escapeHtml(explain.method)}</p>`
-            : ""
-        }
+        <span><i class="wave-leg-trend"></i>${window.t("waveEquityTrend")}</span>
       </div>
     `);
     requestAnimationFrame(() => {
@@ -358,11 +285,9 @@ window.CyclePages.data = (function () {
 
       function setEquityLegend(visible) {
         const leg = document.getElementById("waveOverlayLegend");
-        const note = document.getElementById("waveEquityNote");
         const lab = document.getElementById("waveEquityLab");
         if (lab) lab.textContent = equityMeta.label;
         if (leg) leg.hidden = !visible;
-        if (note) note.hidden = !visible;
       }
 
       function paint(span, equitySeries) {
@@ -386,7 +311,8 @@ window.CyclePages.data = (function () {
                 points: equitySeries,
                 color: equityMeta.color,
                 label: equityMeta.label,
-                mode: "detrend",
+                mode: "priceTrend",
+                trendColor: "#9ca3af",
               }
             : null,
         });
@@ -430,7 +356,7 @@ window.CyclePages.data = (function () {
           paintWithEquity(v);
         });
       }
-      void wavePayload;
+      void aiPayload;
     });
   }
 
