@@ -184,20 +184,75 @@ window.CyclePages.data = (function () {
     const fullSeries =
       window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
     let spanKey = "3m";
+    const phaseName = window.CycleKondratiev.phaseLabel(k.phaseKey);
+    const nextKey = k.nextPhaseKey || k.phaseKey;
+    const nextName = window.CycleKondratiev.phaseLabel(nextKey);
+    const phaseColor =
+      (window.CyclePhaseColor && window.CyclePhaseColor[k.phaseKey]) ||
+      "#0f6e56";
+    const code =
+      (k && k.country) ||
+      (window.CycleState && window.CycleState.country) ||
+      "US";
+    const methodKey = code === "CN" ? "waveMethodCN" : "waveMethodUS";
+    const gScore = k.scores && k.scores.growthScore;
+    const iScore = k.scores && k.scores.inflationScore;
+    const scoreRow =
+      gScore != null && iScore != null
+        ? `<div class="wave-score-row">
+            <span><em>${window.t("waveScoreGrowth")}</em> ${fmt(gScore, 2)}</span>
+            <span><em>${window.t("waveScoreInflation")}</em> ${fmt(iScore, 2)}</span>
+          </div>`
+        : "";
+
     window.CycleUI.openModal(`
       <div class="sheet-head"><h2 class="card-title">${window.t("kondratiev")}</h2><button type="button" class="icon-btn" data-close>×</button></div>
+      <div class="wave-explain">
+        <div class="wave-now">
+          <span class="wave-now-dot" style="background:${phaseColor}"></span>
+          <div class="wave-now-text">
+            <div class="wave-now-title">${window.t("kNowPhase")} · ${escapeHtml(phaseName)}
+              <span class="wave-now-next">${window.t("kHeading")} → ${escapeHtml(nextName)}</span>
+            </div>
+            <p class="wave-now-desc">${escapeHtml(window.t(k.phaseKey + "Desc"))}</p>
+            <p class="wave-now-port">${window.t("kPortfolio")}：${escapeHtml(window.t(k.phaseKey + "Portfolio"))}</p>
+            ${scoreRow}
+          </div>
+        </div>
+        <p class="term-note card-content">${window.t("waveChartGuide")}</p>
+        <p class="term-note card-content">${window.t("waveChartRead")}</p>
+        <p class="term-note card-content">${window.t(methodKey)}</p>
+        <p class="wave-disclaimer card-content">${window.t("kPortfolioNote")}</p>
+      </div>
       <div class="k-span-row">
         <span class="k-span-lab">${window.t("kSpan")}</span>
         <div class="sq-select k-span-select" id="kSpanSelect" data-value="${spanKey}"></div>
       </div>
-      <canvas class="chart" id="waveChart" height="220"></canvas>
+      <div class="wave-chart-wrap">
+        <div class="wave-y-legend" aria-hidden="true">
+          <span>${window.t("waveYHigh")}</span>
+          <span>${window.t("waveYMid")}</span>
+          <span>${window.t("waveYLow")}</span>
+        </div>
+        <canvas class="chart" id="waveChart" height="220"></canvas>
+      </div>
+      <div class="wave-phase-legend" aria-hidden="true">
+        <span><i style="background:${window.CyclePhaseColor.spring}"></i>${window.t("springShort")}</span>
+        <span><i style="background:${window.CyclePhaseColor.summer}"></i>${window.t("summerShort")}</span>
+        <span><i style="background:${window.CyclePhaseColor.autumn}"></i>${window.t("autumnShort")}</span>
+        <span><i style="background:${window.CyclePhaseColor.winter}"></i>${window.t("winterShort")}</span>
+      </div>
     `);
     requestAnimationFrame(() => {
       let chartCtl = null;
       const canvas = document.getElementById("waveChart");
-      const chartColor =
-        (window.CyclePhaseColor && window.CyclePhaseColor[k.phaseKey]) ||
-        "#0f6e56";
+      const chartColor = phaseColor;
+      const xUnit =
+        window.CycleState.lang === "en"
+          ? "Time"
+          : window.CycleState.lang === "zh-TW"
+            ? "時間"
+            : "时间";
 
       function paint(span) {
         const series = applyWaveSpan(fullSeries, span);
@@ -209,9 +264,10 @@ window.CyclePages.data = (function () {
         chartCtl = window.CycleCharts.lineChart(canvas, series, {
           color: chartColor,
           blinkAt,
-          xUnit: window.CycleState.lang === "en" ? "Time" : "时间",
+          xUnit,
           yUnit: "",
           xTicks: 7,
+          padL: 40,
         });
       }
 
