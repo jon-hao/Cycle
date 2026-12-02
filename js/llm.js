@@ -225,6 +225,11 @@ window.CycleLLM = (function () {
         ? `你是宏观市场分析员。${net}根据新闻与检索判断可能受影响的行业或板块，说明为什么。用 Markdown 分三段：### 市场含义 / ### 可能受益 / ### 可能承压。写完即停。不要喊买卖。${mdHint(lang)}`
         : `You are a macro desk analyst. ${net} Infer affected industries/sectors and why. Markdown sections: ### Implication / ### May benefit / ### May struggle. Stop when done. No trade calls. ${mdHint(lang)}`;
     }
+    if (kind === "wave") {
+      return isZh(lang)
+        ? `你是宏观周期分析员。${net}依据页面实时体制模型（阶段、growth/inflation 分数、驱动因子）解释经济周期位置与下一步倾向，并给出组合含义。用 Markdown 三段：### 现在怎么看 / ### 谁可能更舒服 / ### 谁可能更难受。写完即停。不要喊买卖。${mdHint(lang)}`
+        : `You are a cycle analyst. ${net} Use the live regime model (phase, growth/inflation scores, drivers) to explain where we are and the next tilt, plus portfolio implications. Markdown: ### Takeaway / ### Who may benefit / ### Who may struggle. Stop when done. No trade calls. ${mdHint(lang)}`;
+    }
     return isZh(lang)
       ? `你是宏观市场分析员。${net}若有「当前弹窗聚焦」指标，优先解读其水平、趋势与含义。用 Markdown 分三段：### 市场状态判断 / ### 谁可能更舒服 / ### 谁可能更难受。写完即停。不要喊买卖。${mdHint(lang)}`
       : `You are a macro desk analyst. ${net} If a focused metric is given, prioritize it. Markdown sections: ### Regime / ### Who may benefit / ### Who may struggle. Stop when done. No trade calls. ${mdHint(lang)}`;
@@ -387,12 +392,17 @@ window.CycleLLM = (function () {
         ? `新闻：${payload.title}\n摘要：${payload.summary}\n请结合联网检索分析可能影响哪些行业/板块（不要复述标题）。`
         : `Headline: ${payload.title}\nSummary: ${payload.summary}\nUsing live search, which industries/sectors may be affected? Do not restate the headline.`;
     } else if (kind === "wave") {
-      searchQ = isZh(lang)
-        ? `康波 ${payload.phase || ""} ${payload.theme || ""} 宏观配置 最新`
-        : `Kondratiev ${payload.phase || ""} ${payload.theme || ""} allocation latest`;
+      searchQ = [
+        payload.countryLabel,
+        payload.phase,
+        payload.heading,
+        isZh(lang) ? "经济周期 宏观配置 最新" : "economic cycle allocation latest",
+      ]
+        .filter(Boolean)
+        .join(" ");
       user = isZh(lang)
-        ? `背景（勿逐条复述）：模式=${payload.kMode || "realtime"}；阶段=${payload.phase}；倾向→${payload.heading}；主题=${payload.theme}；growth=${payload.growthScore}；inflation=${payload.inflationScore}；组合提示=${payload.portfolio}。\n请结合联网检索用通俗话说明：现在处在什么周期、往哪走、对组合意味着什么。`
-        : `Background (do not recite): mode=${payload.kMode || "realtime"}; phase=${payload.phase}; heading→${payload.heading}; theme=${payload.theme}; growth=${payload.growthScore}; inflation=${payload.inflationScore}; portfolio=${payload.portfolio}.\nWith live search, explain where we are, where we're heading, allocation implications.`;
+        ? `页面模型摘要（勿复述清单）：国家=${payload.countryLabel}；画像=${payload.profile || payload.kMode || "realtime"}；阶段=${payload.phase}→${payload.heading}；growth=${payload.growthScore}；inflation=${payload.inflationScore}；level=${payload.level}；slope=${payload.slope}；驱动=${payload.drivers || ""}；模型话=${payload.summary || ""}；组合提示=${payload.portfolio}；利率=${payload.rate}；CPI=${payload.cpi}；恐贪=${payload.fearGreed}。\n请结合联网检索，用通俗话分析当前经济周期、下一步倾向与对组合的含义。`
+        : `Live model brief (do not recite): country=${payload.countryLabel}; profile=${payload.profile || payload.kMode || "realtime"}; phase=${payload.phase}→${payload.heading}; growth=${payload.growthScore}; inflation=${payload.inflationScore}; level=${payload.level}; slope=${payload.slope}; drivers=${payload.drivers || ""}; summary=${payload.summary || ""}; portfolio=${payload.portfolio}; rate=${payload.rate}; CPI=${payload.cpi}; F&G=${payload.fearGreed}.\nWith live search, explain the cycle, next tilt, and portfolio implications.`;
     } else {
       searchQ = `${payload.title || ""} ${isZh(lang) ? "最新 数据公布 市场反应" : "latest data release market reaction"}`;
       user = isZh(lang)

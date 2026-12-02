@@ -121,13 +121,9 @@ window.CyclePages.data = (function () {
   }
 
   const WAVE_SPANS = [
-    { value: "1m", years: 1, grain: "month", labelKey: "span1y" },
-    { value: "2m", years: 2, grain: "month", labelKey: "span2y" },
-    { value: "3m", years: 3, grain: "month", labelKey: "span3y" },
-    { value: "5m", years: 5, grain: "month", labelKey: "span5y" },
     { value: "10y", years: 10, grain: "year", labelKey: "span10y" },
-    { value: "20y", years: 20, grain: "year", labelKey: "span20y" },
     { value: "50y", years: 50, grain: "year", labelKey: "span50y" },
+    { value: "100y", years: 100, grain: "year", labelKey: "span100y" },
   ];
 
   function waveSpanOptions() {
@@ -146,44 +142,105 @@ window.CyclePages.data = (function () {
     return null;
   }
 
+  function toYearPoints(series) {
+    const byY = new Map();
+    (series || []).forEach((p) => {
+      const pd = parseSeriesDate(p.d);
+      if (!pd || p.v == null) return;
+      const arr = byY.get(pd.y) || [];
+      arr.push(Number(p.v));
+      byY.set(pd.y, arr);
+    });
+    return [...byY.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([y, vs]) => ({
+        d: String(y),
+        v: vs.reduce((a, b) => a + b, 0) / vs.length,
+      }));
+  }
+
   function applyWaveSpan(series, spanKey) {
     if (!series || !series.length) return series || [];
     const conf =
       WAVE_SPANS.find((s) => s.value === spanKey) ||
-      WAVE_SPANS.find((s) => s.value === "3m");
-    const last = parseSeriesDate(series[series.length - 1].d);
-    if (!last) return series.slice();
-    const end = last.y + (last.mo - 1) / 12;
-    const start = end - conf.years;
-    let sliced = series.filter((p) => {
+      WAVE_SPANS.find((s) => s.value === "10y");
+    const yearly = toYearPoints(series);
+    const last = parseSeriesDate(yearly[yearly.length - 1].d);
+    if (!last) return yearly.slice();
+    const startY = last.y - conf.years + 1;
+    return yearly.filter((p) => {
       const pd = parseSeriesDate(p.d);
-      if (!pd) return false;
-      return pd.y + (pd.mo - 1) / 12 >= start - 1e-6;
+      return pd && pd.y >= startY;
     });
-    if (!sliced.length) sliced = series.slice();
-    if (conf.grain === "year") {
-      const byY = new Map();
-      sliced.forEach((p) => {
-        const pd = parseSeriesDate(p.d);
-        if (!pd) return;
-        const arr = byY.get(pd.y) || [];
-        arr.push(p.v);
-        byY.set(pd.y, arr);
-      });
-      sliced = [...byY.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([y, vs]) => ({
-          d: String(y),
-          v: vs.reduce((a, b) => a + b, 0) / vs.length,
-        }));
+  }
+
+  /** 10 年用实时体制；更长跨度用长波示意，近端用实时年点覆盖 */
+  function waveChartSeries(k, macro, fg, spanKey) {
+    const conf =
+      WAVE_SPANS.find((s) => s.value === spanKey) || WAVE_SPANS[0];
+    const realtime =
+      window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
+    if (conf.years <= 15) return applyWaveSpan(realtime, spanKey);
+
+    const center = Math.round(
+      (k && k.year) || new Date().getFullYear()
+    );
+    const schematic =
+      (window.CycleKondratiev.longWaveSeries &&
+        window.CycleKondratiev.longWaveSeries(center, k && k.country)) ||
+      [];
+    let sliced = applyWaveSpan(schematic, spanKey);
+    const rtYear = toYearPoints(realtime);
+    if (!rtYear.length) return sliced;
+    const overlay = new Map(rtYear.map((p) => [p.d, p.v]));
+    sliced = sliced.map((p) =>
+      overlay.has(p.d) ? { d: p.d, v: overlay.get(p.d) } : p
+    );
+    const lastRt = rtYear[rtYear.length - 1];
+    if (lastRt && !sliced.some((p) => p.d === lastRt.d)) {
+      sliced.push(lastRt);
+      sliced.sort((a, b) => String(a.d).localeCompare(String(b.d)));
     }
     return sliced;
   }
 
+  function waveTrendDir(series, k) {
+    if (series && series.length >= 2) {
+      const n = Math.min(5, series.length);
+      const a = Number(series[series.length - n].v);
+      const b = Number(series[series.length - 1].v);
+      if (!Number.isNaN(a) && !Number.isNaN(b)) {
+        const d = b - a;
+        if (d > 0.08) return 1;
+        if (d < -0.08) return -1;
+      }
+    }
+    const slope = k && k.slope != null ? Number(k.slope) : 0;
+    if (slope > 0.15) return 1;
+    if (slope < -0.15) return -1;
+    return 0;
+  }
+
+  function waveTrendHtml(dir) {
+    const upOn = dir > 0 ? " is-on" : "";
+    const downOn = dir < 0 ? " is-on" : "";
+    const flatOn = dir === 0 ? " is-on" : "";
+    const label =
+      dir > 0
+        ? window.t("waveTrendUp")
+        : dir < 0
+          ? window.t("waveTrendDown")
+          : window.t("waveTrendFlat");
+    return `<div class="wave-trend" aria-label="${escapeHtml(label)}">
+      <span class="wave-trend-arrow wave-trend-up${upOn}" aria-hidden="true">↑</span>
+      <span class="wave-trend-lab">${escapeHtml(label)}</span>
+      <span class="wave-trend-arrow wave-trend-down${downOn}" aria-hidden="true">↓</span>
+      <span class="wave-trend-flat${flatOn}" aria-hidden="true">→</span>
+    </div>`;
+  }
+
   function openWaveModal(k, aiPayload, macro, fg) {
-    const fullSeries =
-      window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
-    let spanKey = "3m";
+    let spanKey = "10y";
     const phaseColor =
       (window.CyclePhaseColor && window.CyclePhaseColor[k.phaseKey]) ||
       "#0f6e56";
@@ -209,6 +266,17 @@ window.CyclePages.data = (function () {
               .join("")}</ul>
           </div>`
         : "";
+    const wavePayload = Object.assign({}, aiPayload || {}, {
+      summary: explain.summary || "",
+      drivers: (explain.drivers || []).join("；"),
+      chartNote: explain.chartNote || "",
+      method: explain.method || "",
+      profile: (k.scores && k.scores.profile) || "",
+      level: k.level,
+      slope: k.slope,
+      progress:
+        k.progress != null ? Math.round(Number(k.progress) * 100) : null,
+    });
 
     window.CycleUI.openModal(`
       <div class="sheet-head"><h2 class="card-title">${window.t("kondratiev")}</h2><button type="button" class="icon-btn" data-close>×</button></div>
@@ -223,6 +291,7 @@ window.CyclePages.data = (function () {
           <span>${window.t("waveYLow")}</span>
         </div>
         <canvas class="chart" id="waveChart" height="220"></canvas>
+        <div id="waveTrendSlot"></div>
       </div>
       <div class="wave-phase-legend" aria-hidden="true">
         <span class="wave-phase-legend-lab">${window.t("wavePhaseColors")}</span>
@@ -264,10 +333,12 @@ window.CyclePages.data = (function () {
             : ""
         }
       </div>
+      <div id="waveAiHost" class="ai-fold"></div>
     `);
     requestAnimationFrame(() => {
       let chartCtl = null;
       const canvas = document.getElementById("waveChart");
+      const trendSlot = document.getElementById("waveTrendSlot");
       const chartColor = phaseColor;
       const xUnit =
         window.CycleState.lang === "en"
@@ -277,7 +348,7 @@ window.CyclePages.data = (function () {
             : "时间";
 
       function paint(span) {
-        const series = applyWaveSpan(fullSeries, span);
+        const series = waveChartSeries(k, macro, fg, span);
         const blinkAt =
           series && series.length
             ? String(series[series.length - 1].d)
@@ -290,7 +361,11 @@ window.CyclePages.data = (function () {
           yUnit: "",
           xTicks: 7,
           padL: 40,
+          padR: 12,
         });
+        if (trendSlot) {
+          trendSlot.innerHTML = waveTrendHtml(waveTrendDir(series, k));
+        }
       }
 
       paint(spanKey);
@@ -301,7 +376,13 @@ window.CyclePages.data = (function () {
           paint(v);
         });
       }
-      void aiPayload;
+      if (window.CycleAIUI && window.CycleAIUI.mount) {
+        window.CycleAIUI.mount(
+          document.getElementById("waveAiHost"),
+          "wave",
+          wavePayload
+        );
+      }
     });
   }
 
