@@ -174,43 +174,11 @@ window.CyclePages.data = (function () {
     });
   }
 
-  /** 10 年用实时体制；50/100 年回看至今年：长波示意 + 近端实时年点覆盖 */
+  /** 全部跨度只用实时体制（有多长历史就画多长，不补长波示意） */
   function waveChartSeries(k, macro, fg, spanKey) {
-    const conf =
-      WAVE_SPANS.find((s) => s.value === spanKey) || WAVE_SPANS[0];
     const realtime =
       window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
-    if (conf.years <= 15) return applyWaveSpan(realtime, spanKey);
-
-    const nowY = Math.round(
-      (k && (k.year || k.modelYear)) || new Date().getFullYear()
-    );
-    const startY = nowY - conf.years + 1;
-    const country = (k && k.country) || window.CycleState.country;
-    let sliced = [];
-    if (window.CycleKondratiev.waveAt) {
-      for (let y = startY; y <= nowY; y++) {
-        const m = window.CycleKondratiev.waveAt(y + 0.5, country);
-        sliced.push({ d: String(y), v: m.level });
-      }
-    } else if (window.CycleKondratiev.longWaveSeries) {
-      sliced = window.CycleKondratiev.longWaveSeries(nowY, country).filter(
-        (p) => {
-          const y = Number(p.d);
-          return y >= startY && y <= nowY;
-        }
-      );
-    }
-
-    const rtYear = toYearPoints(realtime).filter((p) => {
-      const y = Number(p.d);
-      return y >= startY && y <= nowY;
-    });
-    if (!rtYear.length) return sliced;
-    const overlay = new Map(rtYear.map((p) => [p.d, p.v]));
-    return sliced.map((p) =>
-      overlay.has(p.d) ? { d: p.d, v: overlay.get(p.d) } : p
-    );
+    return applyWaveSpan(realtime, spanKey);
   }
 
   function waveTrendDir(series, k) {
