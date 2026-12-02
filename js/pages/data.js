@@ -174,7 +174,7 @@ window.CyclePages.data = (function () {
     });
   }
 
-  /** 10 年用实时体制；更长跨度用长波示意，近端用实时年点覆盖 */
+  /** 10 年用实时体制；50/100 年回看至今年：长波示意 + 近端实时年点覆盖 */
   function waveChartSeries(k, macro, fg, spanKey) {
     const conf =
       WAVE_SPANS.find((s) => s.value === spanKey) || WAVE_SPANS[0];
@@ -182,26 +182,35 @@ window.CyclePages.data = (function () {
       window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
     if (conf.years <= 15) return applyWaveSpan(realtime, spanKey);
 
-    const center = Math.round(
-      (k && k.year) || new Date().getFullYear()
+    const nowY = Math.round(
+      (k && (k.year || k.modelYear)) || new Date().getFullYear()
     );
-    const schematic =
-      (window.CycleKondratiev.longWaveSeries &&
-        window.CycleKondratiev.longWaveSeries(center, k && k.country)) ||
-      [];
-    let sliced = applyWaveSpan(schematic, spanKey);
-    const rtYear = toYearPoints(realtime);
+    const startY = nowY - conf.years + 1;
+    const country = (k && k.country) || window.CycleState.country;
+    let sliced = [];
+    if (window.CycleKondratiev.waveAt) {
+      for (let y = startY; y <= nowY; y++) {
+        const m = window.CycleKondratiev.waveAt(y + 0.5, country);
+        sliced.push({ d: String(y), v: m.level });
+      }
+    } else if (window.CycleKondratiev.longWaveSeries) {
+      sliced = window.CycleKondratiev.longWaveSeries(nowY, country).filter(
+        (p) => {
+          const y = Number(p.d);
+          return y >= startY && y <= nowY;
+        }
+      );
+    }
+
+    const rtYear = toYearPoints(realtime).filter((p) => {
+      const y = Number(p.d);
+      return y >= startY && y <= nowY;
+    });
     if (!rtYear.length) return sliced;
     const overlay = new Map(rtYear.map((p) => [p.d, p.v]));
-    sliced = sliced.map((p) =>
+    return sliced.map((p) =>
       overlay.has(p.d) ? { d: p.d, v: overlay.get(p.d) } : p
     );
-    const lastRt = rtYear[rtYear.length - 1];
-    if (lastRt && !sliced.some((p) => p.d === lastRt.d)) {
-      sliced.push(lastRt);
-      sliced.sort((a, b) => String(a.d).localeCompare(String(b.d)));
-    }
-    return sliced;
   }
 
   function waveTrendDir(series, k) {
