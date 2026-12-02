@@ -336,7 +336,6 @@ window.CyclePages.data = (function () {
             : ""
         }
       </div>
-      <div id="waveAiHost" class="ai-fold"></div>
     `);
     requestAnimationFrame(() => {
       let chartCtl = null;
@@ -431,13 +430,7 @@ window.CyclePages.data = (function () {
           paintWithEquity(v);
         });
       }
-      if (window.CycleAIUI && window.CycleAIUI.mount) {
-        window.CycleAIUI.mount(
-          document.getElementById("waveAiHost"),
-          "wave",
-          wavePayload
-        );
-      }
+      void wavePayload;
     });
   }
 
