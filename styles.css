@@ -706,6 +706,34 @@ button,
   vertical-align: middle;
 }
 
+.wave-overlay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 6px 2px 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.wave-overlay-legend i.wave-leg-solid {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 1px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.wave-overlay-legend i.wave-leg-dash {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed #6b7280;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
 .k-span-row {
   display: flex;
   align-items: center;

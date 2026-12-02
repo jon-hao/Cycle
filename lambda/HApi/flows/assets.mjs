@@ -75,11 +75,28 @@ async function yahooSearch(q) {
 
 function rangeToYahoo(range) {
   const r = String(range || "1y").toLowerCase();
+  const now = Math.floor(Date.now() / 1000);
   if (r === "10y" || r === "10") return { range: "10y", interval: "1wk" };
-  if (r === "30y" || r === "30" || r === "max") {
-    const now = Math.floor(Date.now() / 1000);
-    const period1 = now - Math.floor(30 * 365.25 * 24 * 3600);
-    return { period1, period2: now, interval: "1wk" };
+  if (r === "50y" || r === "50") {
+    return {
+      period1: now - Math.floor(50 * 365.25 * 24 * 3600),
+      period2: now,
+      interval: "1mo",
+    };
+  }
+  if (r === "100y" || r === "100" || r === "max") {
+    return {
+      period1: now - Math.floor(100 * 365.25 * 24 * 3600),
+      period2: now,
+      interval: "1mo",
+    };
+  }
+  if (r === "30y" || r === "30") {
+    return {
+      period1: now - Math.floor(30 * 365.25 * 24 * 3600),
+      period2: now,
+      interval: "1wk",
+    };
   }
   return { range: "1y", interval: "1d" };
 }
