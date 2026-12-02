@@ -524,6 +524,111 @@ button,
   color: var(--muted);
 }
 
+.wave-explain {
+  margin: 4px 0 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.wave-now {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.wave-now-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 5px;
+  flex: 0 0 auto;
+}
+
+.wave-now-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.wave-now-next {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.wave-now-desc,
+.wave-now-port,
+.wave-disclaimer {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.wave-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.wave-score-row em {
+  font-style: normal;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
+.wave-chart-wrap {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.6em 1fr;
+  gap: 4px;
+  align-items: stretch;
+  margin-top: 6px;
+}
+
+.wave-y-legend {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 28px 0 36px;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  color: var(--muted);
+  text-align: right;
+}
+
+.wave-chart-wrap .chart {
+  width: 100%;
+  min-width: 0;
+}
+
+.wave-phase-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 2px 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.wave-phase-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
 .k-span-row {
   display: flex;
   align-items: center;
