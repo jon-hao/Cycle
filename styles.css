@@ -563,12 +563,34 @@ button,
 }
 
 .wave-now-desc,
-.wave-now-port,
-.wave-disclaimer {
+.wave-now-port {
   margin: 4px 0 0;
   font-size: 0.78rem;
   line-height: 1.4;
   color: var(--muted);
+}
+
+.wave-drivers-block {
+  margin-top: 2px;
+}
+
+.wave-drivers-lab {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.wave-drivers {
+  margin: 0;
+  padding-left: 1.15em;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.wave-drivers li {
+  margin: 2px 0;
 }
 
 .wave-score-row {
@@ -614,10 +636,16 @@ button,
 .wave-phase-legend {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px 12px;
   margin: 8px 2px 0;
   font-size: 0.72rem;
   color: var(--muted);
+}
+
+.wave-phase-legend-lab {
+  font-weight: 700;
+  margin-right: 2px;
 }
 
 .wave-phase-legend i {
