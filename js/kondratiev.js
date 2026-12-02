@@ -265,12 +265,39 @@ window.CycleKondratiev = (function () {
     return wsum ? clamp(sum / wsum, -1, 1) : 0;
   }
 
+  /** 同比序列相对近 trendWin 期均值的缺口（近似「相对趋势」） */
+  function seriesTrendGap(history, trendWin, scale) {
+    if (!history || history.length < 6) return null;
+    const vals = [];
+    for (let i = 0; i < history.length; i++) {
+      const v = history[i] && history[i].v;
+      if (v == null || Number.isNaN(Number(v))) continue;
+      vals.push(Number(v));
+    }
+    if (vals.length < 6) return null;
+    const cur = vals[vals.length - 1];
+    const n = Math.min(trendWin || 36, vals.length);
+    const win = vals.slice(-n);
+    const trend = win.reduce((a, b) => a + b, 0) / win.length;
+    const gap = cur - trend;
+    if (!(scale > 0)) return gap;
+    return clamp(gap / scale, -1, 1);
+  }
+
+  /** 同比拐头：近 lag 期变化，正=升温/扩张动能 */
+  function seriesTurn(history, lag, scale) {
+    const d = seriesDelta(history, lag || 6);
+    if (d == null) return null;
+    if (!(scale > 0)) return d;
+    return clamp(d / scale, -1, 1);
+  }
+
   /**
-   * 固定核心权重的增长/通胀分 ∈[-1,1]
-   * 恐贪不参与（情绪另有仪表，避免污染体制判断）
-   * growth↑ + inflation↓ → 复苏；双升 → 繁荣；growth↓ inflation↑ → 滞胀；双降 → 萧条
+   * 美国：贴近投资时钟
+   * - 增长：相对趋势缺口（工业/非农/GDP/零售）+ 就业/曲线动能
+   * - 通胀：核心与 CPI 的拐头为主，水平相对 2% 为辅
    */
-  function macroScores(macro) {
+  function macroScoresUS(macro) {
     const m = macro || {};
     const cpi = m.cpiYoY != null ? Number(m.cpiYoY) : null;
     const infl = m.inflation != null ? Number(m.inflation) : cpi;
@@ -282,56 +309,57 @@ window.CycleKondratiev = (function () {
     const indpro = m.indproYoY != null ? Number(m.indproYoY) : null;
     const retail = m.retailYoY != null ? Number(m.retailYoY) : null;
     const curve = m.yieldCurve != null ? Number(m.yieldCurve) : null;
-    const m2 = m.m2YoY != null ? Number(m.m2YoY) : null;
     const gdp = m.gdpYoY != null ? Number(m.gdpYoY) : null;
-    const housing = m.housingYoY != null ? Number(m.housingYoY) : null;
-    const credit = m.creditYoY != null ? Number(m.creditYoY) : null;
     const claims = m.claims != null ? Number(m.claims) : null;
-    const pmi = m.pmi != null ? Number(m.pmi) : null;
 
-    const cpiMom = seriesDelta(m.cpiHistory, 1);
-    const cpiYoyDelta = seriesDelta(m.cpiHistory, 12);
-    const rateMom = seriesDelta(m.rateHistory, 1);
-    const rateYoyDelta = seriesDelta(m.rateHistory, 12);
-    const ppiMom = seriesDelta(m.ppiHistory, 1);
     const unrateMom = seriesDelta(m.unrateHistory, 1);
     const claimsMom = seriesDelta(m.claimsHistory, 4);
-    const curveMom = seriesDelta(m.yieldCurveHistory, 20);
+    const curveMom = seriesDelta(m.yieldCurveHistory, 3);
+    const rateMom = seriesDelta(m.rateHistory, 1);
+
+    const indproGap = seriesTrendGap(m.indproYoYHistory, 36, 2.5);
+    const payrollsGap = seriesTrendGap(m.payrollsYoYHistory, 36, 1.8);
+    const gdpGap = seriesTrendGap(m.gdpYoYHistory, 20, 1.5);
+    const retailGap = seriesTrendGap(m.retailYoYHistory, 36, 2.5);
+
+    const coreTurn6 = seriesTurn(m.coreCpiHistory, 6, 0.8);
+    const cpiTurn6 = seriesTurn(m.cpiHistory, 6, 1.0);
+    const coreTurn12 = seriesTurn(m.coreCpiHistory, 12, 1.2);
+    const cpiTurn12 = seriesTurn(m.cpiHistory, 12, 1.5);
+    const ppiTurn6 = seriesTurn(m.ppiHistory, 6, 1.5);
 
     const inflationScore = weightedAvg([
-      infl != null ? { v: (infl - 2) / 3, w: 1.2 } : null,
-      core != null ? { v: (core - 2) / 2.5, w: 1.5 } : null,
-      cpiMom != null ? { v: cpiMom / 0.4, w: 0.9 } : null,
-      cpiYoyDelta != null ? { v: cpiYoyDelta / 1.2, w: 1.0 } : null,
-      ppi != null && infl != null ? { v: (ppi - infl) / 3, w: 0.5 } : null,
-      ppiMom != null ? { v: ppiMom / 0.5, w: 0.4 } : null,
+      coreTurn6 != null ? { v: coreTurn6, w: 1.8 } : null,
+      cpiTurn6 != null ? { v: cpiTurn6, w: 1.4 } : null,
+      coreTurn12 != null ? { v: coreTurn12, w: 1.2 } : null,
+      cpiTurn12 != null ? { v: cpiTurn12, w: 0.9 } : null,
+      core != null ? { v: (core - 2) / 2.5, w: 0.9 } : null,
+      infl != null ? { v: (infl - 2) / 3, w: 0.5 } : null,
+      ppiTurn6 != null ? { v: ppiTurn6, w: 0.5 } : null,
+      ppi != null && infl != null ? { v: (ppi - infl) / 4, w: 0.3 } : null,
     ]);
 
     const growthScore = weightedAvg([
-      gdp != null ? { v: (gdp - 1.5) / 2.5, w: 1.6 } : null,
-      indpro != null ? { v: indpro / 4, w: 1.3 } : null,
-      payrolls != null ? { v: payrolls / 2.5, w: 1.3 } : null,
-      pmi != null ? { v: (pmi - 50) / 3, w: 1.3 } : null,
-      retail != null ? { v: retail / 4, w: 1.0 } : null,
-      housing != null ? { v: housing / 10, w: 0.5 } : null,
-      unrate != null ? { v: (4.2 - unrate) / 1.5, w: 1.2 } : null,
-      unrateMom != null ? { v: -unrateMom / 0.2, w: 1.0 } : null,
-      claims != null ? { v: (220000 - claims) / 80000, w: 0.5 } : null,
-      claimsMom != null ? { v: -claimsMom / 30000, w: 0.4 } : null,
-      curve != null ? { v: curve / 1.2, w: 1.1 } : null,
-      curveMom != null ? { v: curveMom / 0.4, w: 0.4 } : null,
-      m2 != null ? { v: m2 / 6, w: 0.5 } : null,
-      credit != null ? { v: credit / 5, w: 0.5 } : null,
-      rateMom != null ? { v: -rateMom / 0.35, w: 0.6 } : null,
-      rateYoyDelta != null ? { v: -rateYoyDelta / 1.5, w: 0.4 } : null,
+      indproGap != null ? { v: indproGap, w: 1.6 } : null,
+      payrollsGap != null ? { v: payrollsGap, w: 1.6 } : null,
+      gdpGap != null ? { v: gdpGap, w: 1.4 } : null,
+      retailGap != null ? { v: retailGap, w: 1.0 } : null,
+      unrate != null ? { v: (4.2 - unrate) / 1.2, w: 1.1 } : null,
+      unrateMom != null ? { v: -unrateMom / 0.15, w: 1.2 } : null,
+      claims != null ? { v: (220000 - claims) / 70000, w: 0.7 } : null,
+      claimsMom != null ? { v: -claimsMom / 25000, w: 0.6 } : null,
+      curve != null ? { v: curve / 1.0, w: 1.0 } : null,
+      curveMom != null ? { v: curveMom / 0.35, w: 0.6 } : null,
+      rateMom != null ? { v: -rateMom / 0.35, w: 0.45 } : null,
       rate != null && infl != null
-        ? { v: -(rate - infl) / 2.5, w: 0.4 }
+        ? { v: -(rate - infl) / 2.5, w: 0.35 }
         : null,
     ]);
 
     return {
       growthScore,
       inflationScore,
+      profile: "US",
       inputs: {
         cpi: infl,
         core,
@@ -342,16 +370,80 @@ window.CycleKondratiev = (function () {
         indpro,
         retail,
         curve,
-        m2,
         gdp,
-        housing,
-        credit,
         claims,
-        pmi,
-        cpiMom,
+        indproGap,
+        payrollsGap,
+        gdpGap,
+        coreTurn6,
+        cpiTurn6,
+        unrateMom,
         rateMom,
       },
     };
+  }
+
+  /**
+   * 中国：临时轻量版（待按中国文献重做）
+   * 仅用现有序列占位，不复用美国趋势/拐头参数。
+   */
+  function macroScoresCN(macro) {
+    const m = macro || {};
+    const cpi = m.cpiYoY != null ? Number(m.cpiYoY) : null;
+    const infl = m.inflation != null ? Number(m.inflation) : cpi;
+    const ppi = m.ppiYoY != null ? Number(m.ppiYoY) : null;
+    const pmi = m.pmi != null ? Number(m.pmi) : null;
+    const indpro = m.indproYoY != null ? Number(m.indproYoY) : null;
+    const gdp = m.gdpYoY != null ? Number(m.gdpYoY) : null;
+    const retail = m.retailYoY != null ? Number(m.retailYoY) : null;
+    const credit = m.creditYoY != null ? Number(m.creditYoY) : null;
+    const m2 = m.m2YoY != null ? Number(m.m2YoY) : null;
+    const unrate = m.unrate != null ? Number(m.unrate) : null;
+    const cpiMom = seriesDelta(m.cpiHistory, 1);
+    const ppiMom = seriesDelta(m.ppiHistory, 1);
+
+    const inflationScore = weightedAvg([
+      infl != null ? { v: (infl - 2) / 2.5, w: 1.2 } : null,
+      cpiMom != null ? { v: cpiMom / 0.35, w: 1.0 } : null,
+      ppi != null ? { v: ppi / 4, w: 0.8 } : null,
+      ppiMom != null ? { v: ppiMom / 0.5, w: 0.5 } : null,
+    ]);
+
+    const growthScore = weightedAvg([
+      pmi != null ? { v: (pmi - 50) / 2.5, w: 1.6 } : null,
+      indpro != null ? { v: indpro / 4, w: 1.3 } : null,
+      gdp != null ? { v: (gdp - 5) / 2.5, w: 1.2 } : null,
+      retail != null ? { v: retail / 5, w: 0.9 } : null,
+      credit != null ? { v: credit / 6, w: 0.7 } : null,
+      m2 != null ? { v: m2 / 6, w: 0.5 } : null,
+      unrate != null ? { v: (5.2 - unrate) / 1.5, w: 0.6 } : null,
+    ]);
+
+    return {
+      growthScore,
+      inflationScore,
+      profile: "CN-interim",
+      inputs: {
+        cpi: infl,
+        ppi,
+        pmi,
+        indpro,
+        gdp,
+        retail,
+        credit,
+        m2,
+        unrate,
+        cpiMom,
+        ppiMom,
+      },
+    };
+  }
+
+  function macroScores(macro, country) {
+    const code =
+      country || (window.CycleState && window.CycleState.country) || "US";
+    if (code === "CN") return macroScoresCN(macro);
+    return macroScoresUS(macro);
   }
 
   function phaseFromScores(growthScore, inflationScore, prevPhase) {
@@ -431,6 +523,7 @@ window.CycleKondratiev = (function () {
         growthScore,
         inflationScore,
         inputs: scores.inputs,
+        profile: scores.profile || (code === "CN" ? "CN-interim" : "US"),
         smoothMonths: SCORE_SMOOTH_MONTHS,
       },
       lang,
@@ -443,7 +536,7 @@ window.CycleKondratiev = (function () {
       country || (window.CycleState && window.CycleState.country) || "US";
     const trail = [];
     let prevPhase = null;
-    forEachMonthlyScore(macro, (scores) => {
+    forEachMonthlyScore(macro, code, (scores) => {
       const phase = phaseFromScores(
         scores.growthScore,
         scores.inflationScore,
@@ -453,13 +546,15 @@ window.CycleKondratiev = (function () {
       trail.push(scores);
     });
     const recent = trail.slice(-SCORE_SMOOTH_MONTHS);
+    const last = recent[recent.length - 1];
     const scores = recent.length
       ? {
           growthScore: avg(recent.map((s) => s.growthScore)),
           inflationScore: avg(recent.map((s) => s.inflationScore)),
-          inputs: (recent[recent.length - 1] && recent[recent.length - 1].inputs) || {},
+          inputs: (last && last.inputs) || {},
+          profile: last && last.profile,
         }
-      : macroScores(macro);
+      : macroScores(macro, code);
     return modelFromScores(scores, code, prevPhase);
   }
 
@@ -519,10 +614,12 @@ window.CycleKondratiev = (function () {
   }
 
   /** 按月滚动对齐宏观序列，回调瞬时 macroScores（无恐贪） */
-  function forEachMonthlyScore(macro, onScore) {
+  function forEachMonthlyScore(macro, country, onScore) {
+    const code =
+      country || (window.CycleState && window.CycleState.country) || "US";
     const rows = mergeHistories(macro);
     if (!rows.length) {
-      onScore(macroScores(macro), null);
+      onScore(macroScores(macro, code), null);
       return;
     }
     const roll = {
@@ -594,7 +691,7 @@ window.CycleKondratiev = (function () {
         claimsHistory: roll.claims.slice(),
         pmiHistory: roll.pmi.slice(),
       };
-      onScore(macroScores(snap), row.d);
+      onScore(macroScores(snap, code), row.d);
     }
   }
 
@@ -608,13 +705,14 @@ window.CycleKondratiev = (function () {
     const scoreBuf = [];
     let prevPhase = null;
 
-    forEachMonthlyScore(macro, (scores, d) => {
+    forEachMonthlyScore(macro, code, (scores, d) => {
       scoreBuf.push(scores);
       if (scoreBuf.length > SCORE_SMOOTH_MONTHS) scoreBuf.shift();
       const smooth = {
         growthScore: avg(scoreBuf.map((s) => s.growthScore)),
         inflationScore: avg(scoreBuf.map((s) => s.inflationScore)),
         inputs: scores.inputs,
+        profile: scores.profile,
       };
       const m = modelFromScores(smooth, code, prevPhase);
       prevPhase = m.phaseKey;
