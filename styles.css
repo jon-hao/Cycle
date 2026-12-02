@@ -734,6 +734,15 @@ button,
   vertical-align: middle;
 }
 
+.wave-overlay-legend i.wave-leg-trend {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dotted #9ca3af;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
 .k-span-row {
   display: flex;
   align-items: center;
