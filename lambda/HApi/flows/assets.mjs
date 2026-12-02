@@ -211,16 +211,22 @@ export async function handleAssets(payload) {
     const ts = result.timestamp || [];
     const quote = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
     const closes = quote.close || [];
+    const adj =
+      (result.indicators &&
+        result.indicators.adjclose &&
+        result.indicators.adjclose[0] &&
+        result.indicators.adjclose[0].adjclose) ||
+      [];
     const meta = result.meta || {};
     const series = [];
     for (let i = 0; i < ts.length; i++) {
-      const v = closes[i];
-      if (v == null || Number.isNaN(Number(v))) continue;
+      const raw = closes[i] != null ? closes[i] : adj[i];
+      if (raw == null || Number.isNaN(Number(raw))) continue;
       const d = new Date(ts[i] * 1000);
       const y = d.getUTCFullYear();
       const m = String(d.getUTCMonth() + 1).padStart(2, "0");
       const day = String(d.getUTCDate()).padStart(2, "0");
-      series.push({ d: `${y}-${m}-${day}`, v: Number(v) });
+      series.push({ d: `${y}-${m}-${day}`, v: Number(raw) });
     }
     return {
       flow: "assets",

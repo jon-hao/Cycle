@@ -32,8 +32,11 @@ window.CycleCharts = (function () {
     return m ? m[1] : s.slice(0, 4);
   }
 
-  /** 把叠加序列按主序列年份对齐（年内取最后点；向前填充） */
-  function alignOverlayToMain(mainPoints, overlayPoints) {
+  /**
+   * 把叠加序列按主序列年份对齐（年内取最后点）。
+   * 默认不向前填充：避免只有一两年数据时铺成贴顶水平线。
+   */
+  function alignOverlayToMain(mainPoints, overlayPoints, forwardFill) {
     if (!mainPoints || !mainPoints.length) return [];
     if (!overlayPoints || !overlayPoints.length) {
       return mainPoints.map(() => null);
@@ -50,8 +53,10 @@ window.CycleCharts = (function () {
       if (byY.has(k)) {
         last = byY.get(k);
         started = true;
+        return last;
       }
-      return started && last != null ? last : null;
+      if (forwardFill && started && last != null) return last;
+      return null;
     });
   }
 
@@ -167,13 +172,17 @@ window.CycleCharts = (function () {
       const ov = o.overlay;
       const ovRawAligned =
         ov && ov.points && ov.points.length
-          ? alignOverlayToMain(points, ov.points)
+          ? alignOverlayToMain(points, ov.points, false)
           : null;
       const ovMode = (ov && ov.mode) || "minmax";
-      const ovTrendAligned =
-        ovRawAligned && (ovMode === "priceTrend" || ovMode === "detrend")
-          ? logTrendPriceAligned(ovRawAligned)
-          : null;
+      // 趋势线基于「有报价的年份」拟合，再对齐回主轴
+      let ovTrendAligned = null;
+      if (ovRawAligned && (ovMode === "priceTrend" || ovMode === "detrend")) {
+        const sampled = ovRawAligned.filter((v) => v != null && Number(v) > 0);
+        if (sampled.length >= 3) {
+          ovTrendAligned = logTrendPriceAligned(ovRawAligned);
+        }
+      }
       const ovAligned =
         ovRawAligned && ovMode === "detrend"
           ? detrendLogAligned(ovRawAligned)
@@ -190,8 +199,12 @@ window.CycleCharts = (function () {
       const ovVals = ovScaleSrc;
       const ovMin = ovVals.length ? Math.min(...ovVals) : 0;
       const ovMax = ovVals.length ? Math.max(...ovVals) : 1;
-      const ovSpan = ovMax - ovMin || 1;
-      const yOv = (v) => padT + ih - ((v - ovMin) / ovSpan) * ih;
+      // 价格几乎不变时，把线放到图高 70% 处，避免贴顶看不见
+      const ovFlat = !(ovMax - ovMin > Math.max(1e-9, Math.abs(ovMax) * 1e-9));
+      const yOv = (v) => {
+        if (ovFlat) return padT + ih * 0.3;
+        return padT + ih - ((v - ovMin) / (ovMax - ovMin)) * ih;
+      };
 
       ctx.strokeStyle = line;
       ctx.lineWidth = 1;
@@ -272,19 +285,29 @@ window.CycleCharts = (function () {
       }
       if (ovAligned && ovVals.length >= 2) {
         strokeAligned(ovAligned, {
-          color: (ov && ov.color) || "#6b7280",
-          width: 1.7,
-          dash: [5, 4],
+          color: (ov && ov.color) || "#111827",
+          width: 2,
+          dash: [6, 4],
         });
+      } else if (ovAligned && ovVals.length === 1) {
+        // 只有一个点也标出来，避免「有读数无线」
+        const idx = ovAligned.findIndex((v) => v != null);
+        if (idx >= 0) {
+          const x = padL + (iw * idx) / Math.max(1, points.length - 1);
+          ctx.beginPath();
+          ctx.arc(x, yOv(ovAligned[idx]), 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = (ov && ov.color) || "#111827";
+          ctx.fill();
+        }
       }
       if (
         ovMode === "priceTrend" &&
         ovTrendAligned &&
-        ovTrendAligned.some((v) => v != null)
+        ovTrendAligned.filter((v) => v != null).length >= 2
       ) {
         strokeAligned(ovTrendAligned, {
-          color: (ov && ov.trendColor) || "#9ca3af",
-          width: 1.35,
+          color: (ov && ov.trendColor) || "#ea580c",
+          width: 1.6,
           dash: [2, 3],
         });
       }

@@ -729,7 +729,7 @@ button,
   display: inline-block;
   width: 14px;
   height: 0;
-  border-top: 2px dashed #6b7280;
+  border-top: 2px dashed #111827;
   margin-right: 5px;
   vertical-align: middle;
 }
@@ -738,7 +738,7 @@ button,
   display: inline-block;
   width: 14px;
   height: 0;
-  border-top: 2px dotted #9ca3af;
+  border-top: 2px dotted #ea580c;
   margin-right: 5px;
   vertical-align: middle;
 }

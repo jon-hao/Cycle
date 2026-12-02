@@ -185,14 +185,17 @@ window.CyclePages.data = (function () {
     if (country === "CN") {
       return {
         symbol: "000300.SS",
+        // Yahoo 上沪深300代码不稳定，按序回退
+        symbols: ["000300.SS", "399300.SZ"],
         label: window.t("waveEquityCN"),
-        color: "#6b7280",
+        color: "#111827",
       };
     }
     return {
       symbol: "^GSPC",
+      symbols: ["^GSPC"],
       label: window.t("waveEquityUS"),
-      color: "#6b7280",
+      color: "#111827",
     };
   }
 
@@ -200,6 +203,33 @@ window.CyclePages.data = (function () {
     if (spanKey === "50y") return "50y";
     if (spanKey === "100y") return "100y";
     return "10y";
+  }
+
+  async function fetchWaveEquityHistory(meta, range) {
+    if (
+      !window.CycleAPI ||
+      typeof window.CycleAPI.fetchAssetHistory !== "function"
+    ) {
+      return null;
+    }
+    const symbols = (meta && meta.symbols) || (meta && meta.symbol ? [meta.symbol] : []);
+    let best = null;
+    for (const sym of symbols) {
+      try {
+        const hist = await window.CycleAPI.fetchAssetHistory(sym, range);
+        const series = hist && Array.isArray(hist.series) ? hist.series : null;
+        if (!series || series.length < 2) continue;
+        if (!best || series.length > best.series.length) {
+          best = { series, symbol: sym, name: hist.name };
+        }
+        // 足够覆盖多年就停
+        const years = new Set(
+          series.map((p) => String(p.d || "").slice(0, 4)).filter((y) => /^\d{4}$/.test(y))
+        );
+        if (years.size >= 8) break;
+      } catch (_) {}
+    }
+    return best;
   }
 
   function waveTrendDir(series, k) {
@@ -312,7 +342,7 @@ window.CyclePages.data = (function () {
                 color: equityMeta.color,
                 label: equityMeta.label,
                 mode: "priceTrend",
-                trendColor: "#9ca3af",
+                trendColor: "#ea580c",
               }
             : null,
         });
@@ -326,24 +356,13 @@ window.CyclePages.data = (function () {
         paint(span, equityCache[span] || null);
         const range = spanToAssetRange(span);
         if (equityCache[span]) return;
-        if (
-          !window.CycleAPI ||
-          typeof window.CycleAPI.fetchAssetHistory !== "function"
-        ) {
-          return;
-        }
         const token = ++equityLoadToken;
         try {
-          const hist = await window.CycleAPI.fetchAssetHistory(
-            equityMeta.symbol,
-            range
-          );
+          const hist = await fetchWaveEquityHistory(equityMeta, range);
           if (token !== equityLoadToken) return;
-          const series =
-            hist && Array.isArray(hist.series) ? hist.series : null;
-          if (series && series.length) {
-            equityCache[span] = series;
-            if (spanKey === span) paint(span, series);
+          if (hist && hist.series && hist.series.length) {
+            equityCache[span] = hist.series;
+            if (spanKey === span) paint(span, hist.series);
           }
         } catch (_) {}
       }
