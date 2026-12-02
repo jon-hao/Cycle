@@ -792,6 +792,283 @@ window.CycleKondratiev = (function () {
     return realtimeSeries(macro, fg, k && k.country);
   }
 
+  function fmtScore(v) {
+    if (v == null || Number.isNaN(Number(v))) return null;
+    const n = Number(v);
+    const s = n.toFixed(2);
+    return n > 0 ? "+" + s : s;
+  }
+
+  function stanceOf(v, pos, neg, flat) {
+    if (v == null || Number.isNaN(Number(v))) return null;
+    if (v > SCORE_DEADBAND) return pos;
+    if (v < -SCORE_DEADBAND) return neg;
+    return flat;
+  }
+
+  function intensityOf(v, lang) {
+    const a = Math.abs(Number(v) || 0);
+    if (lang === "en") {
+      if (a < SCORE_DEADBAND) return "near zero";
+      if (a < 0.25) return "mild";
+      if (a < 0.5) return "clear";
+      return "strong";
+    }
+    if (lang === "zh-TW") {
+      if (a < SCORE_DEADBAND) return "接近零軸";
+      if (a < 0.25) return "偏弱";
+      if (a < 0.5) return "較明確";
+      return "較強";
+    }
+    if (a < SCORE_DEADBAND) return "接近零轴";
+    if (a < 0.25) return "偏弱";
+    if (a < 0.5) return "较明确";
+    return "较强";
+  }
+
+  /**
+   * 根据当前模型分数/输入拼出弹窗说明（随体制变化，非固定文案）
+   */
+  function explainRegime(k) {
+    const lang = (k && k.lang) || (window.CycleState && window.CycleState.lang) || "zh";
+    const scores = (k && k.scores) || {};
+    const g = scores.growthScore;
+    const i = scores.inflationScore;
+    const inputs = scores.inputs || {};
+    const profile = scores.profile || "";
+    const phase = phaseLabel(k && k.phaseKey);
+    const next = phaseLabel(k && k.nextPhaseKey);
+    const gTxt = fmtScore(g);
+    const iTxt = fmtScore(i);
+    const level = k && k.level != null ? Number(k.level) : null;
+    const slope = k && k.slope != null ? Number(k.slope) : null;
+    const isCN = profile.indexOf("CN") === 0 || (k && k.country === "CN");
+    const drivers = [];
+
+    if (isCN) {
+      const money = stanceOf(
+        inputs.moneyEase,
+        lang === "en" ? "money easing" : lang === "zh-TW" ? "貨幣偏鬆" : "货币偏松",
+        lang === "en" ? "money tightening" : lang === "zh-TW" ? "貨幣偏緊" : "货币偏紧",
+        lang === "en" ? "money neutral" : lang === "zh-TW" ? "貨幣中性" : "货币中性"
+      );
+      const credit = stanceOf(
+        inputs.creditEase,
+        lang === "en" ? "credit easing" : lang === "zh-TW" ? "信用偏鬆" : "信用偏松",
+        lang === "en" ? "credit tightening" : lang === "zh-TW" ? "信用偏緊" : "信用偏紧",
+        lang === "en" ? "credit neutral" : lang === "zh-TW" ? "信用中性" : "信用中性"
+      );
+      const real = stanceOf(
+        inputs.realActivity,
+        lang === "en" ? "real activity firm" : lang === "zh-TW" ? "實體偏熱" : "实体偏热",
+        lang === "en" ? "real activity soft" : lang === "zh-TW" ? "實體偏冷" : "实体偏冷",
+        lang === "en" ? "real activity flat" : lang === "zh-TW" ? "實體平淡" : "实体平淡"
+      );
+      const price = stanceOf(
+        inputs.pricePressure,
+        lang === "en" ? "prices turning up" : lang === "zh-TW" ? "物價拐頭向上" : "物价拐头向上",
+        lang === "en" ? "prices turning down" : lang === "zh-TW" ? "物價拐頭向下" : "物价拐头向下",
+        lang === "en" ? "prices steady" : lang === "zh-TW" ? "物價大致持平" : "物价大致持平"
+      );
+      if (money) drivers.push(`${money}${fmtScore(inputs.moneyEase) ? "（" + fmtScore(inputs.moneyEase) + "）" : ""}`);
+      if (credit) drivers.push(`${credit}${fmtScore(inputs.creditEase) ? "（" + fmtScore(inputs.creditEase) + "）" : ""}`);
+      if (real) drivers.push(`${real}${fmtScore(inputs.realActivity) ? "（" + fmtScore(inputs.realActivity) + "）" : ""}`);
+      if (price) drivers.push(`${price}${fmtScore(inputs.pricePressure) ? "（" + fmtScore(inputs.pricePressure) + "）" : ""}`);
+      if (inputs.pmi != null) {
+        drivers.push(
+          lang === "en"
+            ? `PMI ${Number(inputs.pmi).toFixed(1)}`
+            : `PMI ${Number(inputs.pmi).toFixed(1)}`
+        );
+      }
+      if (inputs.credit != null) {
+        drivers.push(
+          lang === "en"
+            ? `loan YoY ${Number(inputs.credit).toFixed(1)}%`
+            : lang === "zh-TW"
+              ? `貸款同比 ${Number(inputs.credit).toFixed(1)}%`
+              : `贷款同比 ${Number(inputs.credit).toFixed(1)}%`
+        );
+      }
+      if (inputs.m2 != null) {
+        drivers.push(`M2 ${Number(inputs.m2).toFixed(1)}%`);
+      }
+    } else {
+      const growthStance = stanceOf(
+        g,
+        lang === "en" ? "growth above trend" : lang === "zh-TW" ? "增長高於趨勢" : "增长高于趋势",
+        lang === "en" ? "growth below trend" : lang === "zh-TW" ? "增長低於趨勢" : "增长低于趋势",
+        lang === "en" ? "growth near trend" : lang === "zh-TW" ? "增長接近趨勢" : "增长接近趋势"
+      );
+      const inflStance = stanceOf(
+        i,
+        lang === "en" ? "inflation turning up" : lang === "zh-TW" ? "通膨拐頭向上" : "通胀拐头向上",
+        lang === "en" ? "inflation turning down" : lang === "zh-TW" ? "通膨拐頭向下" : "通胀拐头向下",
+        lang === "en" ? "inflation steady" : lang === "zh-TW" ? "通膨大致持平" : "通胀大致持平"
+      );
+      if (growthStance) drivers.push(growthStance);
+      if (inflStance) drivers.push(inflStance);
+      if (inputs.indproGap != null) {
+        drivers.push(
+          (lang === "en" ? "IP trend-gap " : lang === "zh-TW" ? "工業趨勢缺口 " : "工业趋势缺口 ") +
+            fmtScore(inputs.indproGap)
+        );
+      }
+      if (inputs.payrollsGap != null) {
+        drivers.push(
+          (lang === "en" ? "payrolls trend-gap " : lang === "zh-TW" ? "非農趨勢缺口 " : "非农趋势缺口 ") +
+            fmtScore(inputs.payrollsGap)
+        );
+      }
+      if (inputs.coreTurn6 != null) {
+        drivers.push(
+          (lang === "en" ? "core CPI turn " : lang === "zh-TW" ? "核心 CPI 拐頭 " : "核心 CPI 拐头 ") +
+            fmtScore(inputs.coreTurn6)
+        );
+      }
+      if (inputs.cpiTurn6 != null) {
+        drivers.push(
+          (lang === "en" ? "CPI turn " : "CPI 拐头 ") + fmtScore(inputs.cpiTurn6)
+        );
+      }
+      if (inputs.unrate != null) {
+        drivers.push(
+          (lang === "en" ? "unemployment " : lang === "zh-TW" ? "失業率 " : "失业率 ") +
+            Number(inputs.unrate).toFixed(1) +
+            "%"
+        );
+      }
+      if (inputs.curve != null) {
+        drivers.push(
+          (lang === "en" ? "10Y-2Y " : "10Y-2Y ") +
+            Number(inputs.curve).toFixed(2) +
+            "%"
+        );
+      }
+    }
+
+    let summary;
+    let chartNote;
+    let axisNote;
+    let method;
+    const gLabel =
+      lang === "en"
+        ? isCN
+          ? "growth/credit"
+          : "growth"
+        : isCN
+          ? lang === "zh-TW"
+            ? "增長/信用"
+            : "增长/信用"
+          : lang === "zh-TW"
+            ? "增長"
+            : "增长";
+    const iLabel =
+      lang === "en"
+        ? isCN
+          ? "inflation/money"
+          : "inflation"
+        : isCN
+          ? lang === "zh-TW"
+            ? "通膨/貨幣"
+            : "通胀/货币"
+          : lang === "zh-TW"
+            ? "通膨"
+            : "通胀";
+
+    if (lang === "en") {
+      summary = `Model places us in ${phase} (${intensityOf(g, lang)} ${gLabel} ${gTxt || "—"}, ${intensityOf(i, lang)} ${iLabel} ${iTxt || "—"}), heading toward ${next}.`;
+      const height =
+        level == null
+          ? "mid"
+          : level > 0.35
+            ? "high (boomish)"
+            : level < -0.35
+              ? "low (depressionish)"
+              : "near mid";
+      const move =
+        slope == null
+          ? "flat"
+          : slope > 0.15
+            ? "rising"
+            : slope < -0.15
+              ? "falling"
+              : "roughly flat";
+      chartNote = `Latest point regime height ${level != null ? level.toFixed(2) : "—"} (${height}), slope ${move} — consistent with ${phase} → ${next}.`;
+      axisNote =
+        "Y-axis is stylized regime height (~−1…+1), not GDP or prices. Blink mark = latest month.";
+      method = isCN
+        ? "China profile: money × credit (+ PMI/prices). Positive growth/credit with negative inflation/money → recovery; both positive → boom."
+        : "US profile: growth trend-gaps × inflation turns. Positive growth & negative inflation → recovery; both positive → boom.";
+    } else if (lang === "zh-TW") {
+      summary = `模型判定當前為「${phase}」：${gLabel} ${gTxt || "—"}（${intensityOf(g, lang)}）、${iLabel} ${iTxt || "—"}（${intensityOf(i, lang)}），傾向滑向「${next}」。`;
+      const height =
+        level == null
+          ? "中位附近"
+          : level > 0.35
+            ? "偏高（繁榮側）"
+            : level < -0.35
+              ? "偏低（蕭條側）"
+              : "中位附近";
+      const move =
+        slope == null
+          ? "大致持平"
+          : slope > 0.15
+            ? "上行"
+            : slope < -0.15
+              ? "下行"
+              : "大致持平";
+      chartNote = `最新點體制高度 ${level != null ? level.toFixed(2) : "—"}（${height}），斜率${move}，與「${phase} → ${next}」一致。`;
+      axisNote =
+        "縱軸是體制高度示意（約 −1～+1），不是 GDP/股價。閃點是當前月。";
+      method = isCN
+        ? "中國檔：貨幣×信用（輔 PMI/物價）。增長/信用正且通膨/貨幣負→復甦；兩者皆正→繁榮。"
+        : "美國檔：增長趨勢缺口×通膨拐頭。增長正、通膨負→復甦；兩者皆正→繁榮。";
+    } else {
+      summary = `模型判定当前为「${phase}」：${gLabel} ${gTxt || "—"}（${intensityOf(g, lang)}）、${iLabel} ${iTxt || "—"}（${intensityOf(i, lang)}），倾向滑向「${next}」。`;
+      const height =
+        level == null
+          ? "中位附近"
+          : level > 0.35
+            ? "偏高（繁荣侧）"
+            : level < -0.35
+              ? "偏低（萧条侧）"
+              : "中位附近";
+      const move =
+        slope == null
+          ? "大致持平"
+          : slope > 0.15
+            ? "上行"
+            : slope < -0.15
+              ? "下行"
+              : "大致持平";
+      chartNote = `最新点体制高度 ${level != null ? level.toFixed(2) : "—"}（${height}），斜率${move}，与「${phase} → ${next}」一致。`;
+      axisNote =
+        "纵轴是体制高度示意（约 −1～+1），不是 GDP/股价。闪点是当前月。";
+      method = isCN
+        ? "中国档：货币×信用（辅 PMI/物价）。增长/信用正且通胀/货币负→复苏；两者皆正→繁荣。"
+        : "美国档：增长趋势缺口×通胀拐头。增长正、通胀负→复苏；两者皆正→繁荣。";
+    }
+
+    const portfolio =
+      window.t && k && k.phaseKey
+        ? window.t(k.phaseKey + "Portfolio")
+        : "";
+
+    return {
+      summary,
+      drivers: drivers.slice(0, 6),
+      chartNote,
+      axisNote,
+      method,
+      portfolio,
+      phase,
+      next,
+      growthScore: g,
+      inflationScore: i,
+    };
+  }
+
   return {
     WAVES,
     PHASES,
@@ -802,6 +1079,7 @@ window.CycleKondratiev = (function () {
     realtimeSeries,
     seriesForMode,
     macroScores,
+    explainRegime,
     shortHeader,
     themeText,
     phaseLabel,

@@ -36,20 +36,13 @@ window.CycleI18n = {
     kNowPhase: "当前阶段",
     kHeading: "倾向方向",
     kPortfolio: "组合提示",
-    kPortfolioNote: "仅供参考，非投资建议",
-    waveChartGuide:
-      "纵轴是「体制高度」示意（约 −1～+1），不是 GDP、股价或利率。线往上走 ≈ 走出萧条、进入复苏/繁荣；线往下走 ≈ 过热后转向滞胀/萧条。闪点是当前月。",
-    waveChartRead:
-      "读图：高位偏繁荣，低位偏萧条；上升偏扩张，下降偏收缩。",
-    waveMethodUS:
-      "美国怎么判：增长动能（就业/工业/零售相对趋势）× 通胀拐头（CPI/核心/利率）→ 复苏/繁荣/滞胀/萧条。",
-    waveMethodCN:
-      "中国怎么判：货币松紧（LPR/M2）× 信用松紧（贷款同比）为主，辅以 PMI 与物价拐头。",
     waveYHigh: "偏繁荣",
     waveYMid: "中性",
     waveYLow: "偏萧条",
     waveScoreGrowth: "增长/信用",
     waveScoreInflation: "通胀/货币",
+    wavePhaseColors: "阶段配色",
+    waveDrivers: "模型驱动因子",
     kSpan: "跨度",
     span1y: "1年·月",
     span2y: "2年·月",
@@ -240,20 +233,13 @@ window.CycleI18n = {
     kNowPhase: "當前階段",
     kHeading: "傾向方向",
     kPortfolio: "組合提示",
-    kPortfolioNote: "僅供參考，非投資建議",
-    waveChartGuide:
-      "縱軸是「體制高度」示意（約 −1～+1），不是 GDP、股價或利率。線往上走 ≈ 走出蕭條、進入復甦/繁榮；線往下走 ≈ 過熱後轉向滯脹/蕭條。閃點是當前月。",
-    waveChartRead:
-      "讀圖：高位偏繁榮，低位偏蕭條；上升偏擴張，下降偏收縮。",
-    waveMethodUS:
-      "美國怎麼判：增長動能（就業/工業/零售相對趨勢）× 通膨拐頭（CPI/核心/利率）→ 復甦/繁榮/滯脹/蕭條。",
-    waveMethodCN:
-      "中國怎麼判：貨幣鬆緊（LPR/M2）× 信用鬆緊（貸款同比）為主，輔以 PMI 與物價拐頭。",
     waveYHigh: "偏繁榮",
     waveYMid: "中性",
     waveYLow: "偏蕭條",
     waveScoreGrowth: "增長/信用",
     waveScoreInflation: "通膨/貨幣",
+    wavePhaseColors: "階段配色",
+    waveDrivers: "模型驅動因子",
     kSpan: "跨度",
     span1y: "1年·月",
     span2y: "2年·月",
@@ -444,20 +430,13 @@ window.CycleI18n = {
     kNowPhase: "Now",
     kHeading: "Heading",
     kPortfolio: "Portfolio tilt",
-    kPortfolioNote: "For reference only — not investment advice",
-    waveChartGuide:
-      "The Y-axis is a stylized regime height (~−1 to +1), not GDP, prices, or rates. Rising ≈ leaving depression into recovery/boom; falling ≈ rolling into stagflation/depression. The blink mark is the latest month.",
-    waveChartRead:
-      "Read: high ≈ boom, low ≈ depression; rising ≈ expansion, falling ≈ contraction.",
-    waveMethodUS:
-      "US method: growth momentum (jobs/IP/retail vs trend) × inflation turn (CPI/core/rates) → four phases.",
-    waveMethodCN:
-      "China method: money stance (LPR/M2) × credit stance (loan YoY), with PMI and price turns as corroboration.",
     waveYHigh: "Boomish",
     waveYMid: "Neutral",
     waveYLow: "Depressionish",
     waveScoreGrowth: "Growth / credit",
     waveScoreInflation: "Inflation / money",
+    wavePhaseColors: "Phase colors",
+    waveDrivers: "Model drivers",
     kSpan: "Span",
     span1y: "1Y · mo",
     span2y: "2Y · mo",

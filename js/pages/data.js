@@ -184,19 +184,15 @@ window.CyclePages.data = (function () {
     const fullSeries =
       window.CycleKondratiev.seriesForMode("realtime", k, macro, fg) || [];
     let spanKey = "3m";
-    const phaseName = window.CycleKondratiev.phaseLabel(k.phaseKey);
-    const nextKey = k.nextPhaseKey || k.phaseKey;
-    const nextName = window.CycleKondratiev.phaseLabel(nextKey);
     const phaseColor =
       (window.CyclePhaseColor && window.CyclePhaseColor[k.phaseKey]) ||
       "#0f6e56";
-    const code =
-      (k && k.country) ||
-      (window.CycleState && window.CycleState.country) ||
-      "US";
-    const methodKey = code === "CN" ? "waveMethodCN" : "waveMethodUS";
-    const gScore = k.scores && k.scores.growthScore;
-    const iScore = k.scores && k.scores.inflationScore;
+    const explain =
+      (window.CycleKondratiev.explainRegime &&
+        window.CycleKondratiev.explainRegime(k)) ||
+      {};
+    const gScore = explain.growthScore;
+    const iScore = explain.inflationScore;
     const scoreRow =
       gScore != null && iScore != null
         ? `<div class="wave-score-row">
@@ -204,26 +200,18 @@ window.CyclePages.data = (function () {
             <span><em>${window.t("waveScoreInflation")}</em> ${fmt(iScore, 2)}</span>
           </div>`
         : "";
+    const driversHtml =
+      explain.drivers && explain.drivers.length
+        ? `<div class="wave-drivers-block">
+            <div class="wave-drivers-lab">${window.t("waveDrivers")}</div>
+            <ul class="wave-drivers">${explain.drivers
+              .map((d) => `<li>${escapeHtml(d)}</li>`)
+              .join("")}</ul>
+          </div>`
+        : "";
 
     window.CycleUI.openModal(`
       <div class="sheet-head"><h2 class="card-title">${window.t("kondratiev")}</h2><button type="button" class="icon-btn" data-close>×</button></div>
-      <div class="wave-explain">
-        <div class="wave-now">
-          <span class="wave-now-dot" style="background:${phaseColor}"></span>
-          <div class="wave-now-text">
-            <div class="wave-now-title">${window.t("kNowPhase")} · ${escapeHtml(phaseName)}
-              <span class="wave-now-next">${window.t("kHeading")} → ${escapeHtml(nextName)}</span>
-            </div>
-            <p class="wave-now-desc">${escapeHtml(window.t(k.phaseKey + "Desc"))}</p>
-            <p class="wave-now-port">${window.t("kPortfolio")}：${escapeHtml(window.t(k.phaseKey + "Portfolio"))}</p>
-            ${scoreRow}
-          </div>
-        </div>
-        <p class="term-note card-content">${window.t("waveChartGuide")}</p>
-        <p class="term-note card-content">${window.t("waveChartRead")}</p>
-        <p class="term-note card-content">${window.t(methodKey)}</p>
-        <p class="wave-disclaimer card-content">${window.t("kPortfolioNote")}</p>
-      </div>
       <div class="k-span-row">
         <span class="k-span-lab">${window.t("kSpan")}</span>
         <div class="sq-select k-span-select" id="kSpanSelect" data-value="${spanKey}"></div>
@@ -237,10 +225,44 @@ window.CyclePages.data = (function () {
         <canvas class="chart" id="waveChart" height="220"></canvas>
       </div>
       <div class="wave-phase-legend" aria-hidden="true">
+        <span class="wave-phase-legend-lab">${window.t("wavePhaseColors")}</span>
         <span><i style="background:${window.CyclePhaseColor.spring}"></i>${window.t("springShort")}</span>
         <span><i style="background:${window.CyclePhaseColor.summer}"></i>${window.t("summerShort")}</span>
         <span><i style="background:${window.CyclePhaseColor.autumn}"></i>${window.t("autumnShort")}</span>
         <span><i style="background:${window.CyclePhaseColor.winter}"></i>${window.t("winterShort")}</span>
+      </div>
+      <div class="wave-explain">
+        <div class="wave-now">
+          <span class="wave-now-dot" style="background:${phaseColor}"></span>
+          <div class="wave-now-text">
+            <div class="wave-now-title">${window.t("kNowPhase")} · ${escapeHtml(explain.phase || "")}
+              <span class="wave-now-next">${window.t("kHeading")} → ${escapeHtml(explain.next || "")}</span>
+            </div>
+            <p class="wave-now-desc">${escapeHtml(explain.summary || "")}</p>
+            ${
+              explain.portfolio
+                ? `<p class="wave-now-port">${window.t("kPortfolio")}：${escapeHtml(explain.portfolio)}</p>`
+                : ""
+            }
+            ${scoreRow}
+          </div>
+        </div>
+        ${driversHtml}
+        ${
+          explain.chartNote
+            ? `<p class="term-note card-content">${escapeHtml(explain.chartNote)}</p>`
+            : ""
+        }
+        ${
+          explain.axisNote
+            ? `<p class="term-note card-content">${escapeHtml(explain.axisNote)}</p>`
+            : ""
+        }
+        ${
+          explain.method
+            ? `<p class="term-note card-content">${escapeHtml(explain.method)}</p>`
+            : ""
+        }
       </div>
     `);
     requestAnimationFrame(() => {
