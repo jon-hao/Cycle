@@ -872,9 +872,23 @@ window.CycleAPI = (function () {
 
   function yahooRangeParams(range) {
     const r = String(range || "1y").toLowerCase();
+    const now = Math.floor(Date.now() / 1000);
     if (r === "10y" || r === "10") return { range: "10y", interval: "1wk" };
-    if (r === "30y" || r === "30" || r === "max") {
-      const now = Math.floor(Date.now() / 1000);
+    if (r === "50y" || r === "50") {
+      return {
+        period1: now - Math.floor(50 * 365.25 * 24 * 3600),
+        period2: now,
+        interval: "1mo",
+      };
+    }
+    if (r === "100y" || r === "100" || r === "max") {
+      return {
+        period1: now - Math.floor(100 * 365.25 * 24 * 3600),
+        period2: now,
+        interval: "1mo",
+      };
+    }
+    if (r === "30y" || r === "30") {
       return {
         period1: now - Math.floor(30 * 365.25 * 24 * 3600),
         period2: now,
@@ -973,7 +987,11 @@ window.CycleAPI = (function () {
   async function fetchAssetHistory(symbol, range) {
     const sym = String(symbol || "").trim();
     if (!sym) return null;
-    if (await probeAssetsHapi()) {
+    const r = String(range || "1y").toLowerCase();
+    // 50y/100y 需 period1；旧版 HApi 会误落到 1y，故长跨度优先走 Yahoo
+    const longRange =
+      r === "50y" || r === "50" || r === "100y" || r === "100" || r === "max";
+    if (!longRange && (await probeAssetsHapi())) {
       try {
         const d = await hapi(
           "assets",

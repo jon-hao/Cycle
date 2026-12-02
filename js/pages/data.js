@@ -181,6 +181,27 @@ window.CyclePages.data = (function () {
     return applyWaveSpan(realtime, spanKey);
   }
 
+  function waveEquityMeta(country) {
+    if (country === "CN") {
+      return {
+        symbol: "000300.SS",
+        label: window.t("waveEquityCN"),
+        color: "#6b7280",
+      };
+    }
+    return {
+      symbol: "^GSPC",
+      label: window.t("waveEquityUS"),
+      color: "#6b7280",
+    };
+  }
+
+  function spanToAssetRange(spanKey) {
+    if (spanKey === "50y") return "50y";
+    if (spanKey === "100y") return "100y";
+    return "10y";
+  }
+
   function waveTrendDir(series, k) {
     if (series && series.length >= 2) {
       const n = Math.min(5, series.length);
@@ -277,6 +298,11 @@ window.CyclePages.data = (function () {
         <span><i style="background:${window.CyclePhaseColor.autumn}"></i>${window.t("autumnShort")}</span>
         <span><i style="background:${window.CyclePhaseColor.winter}"></i>${window.t("winterShort")}</span>
       </div>
+      <div class="wave-overlay-legend" id="waveOverlayLegend" hidden>
+        <span><i class="wave-leg-solid" style="background:${phaseColor}"></i>${window.t("waveRegimeLine")}</span>
+        <span><i class="wave-leg-dash"></i><span id="waveEquityLab"></span></span>
+      </div>
+      <p class="term-note card-content" id="waveEquityNote" hidden>${window.t("waveEquityNote")}</p>
       <div class="wave-explain">
         <div class="wave-now">
           <span class="wave-now-dot" style="background:${phaseColor}"></span>
@@ -317,6 +343,13 @@ window.CyclePages.data = (function () {
       const canvas = document.getElementById("waveChart");
       const trendSlot = document.getElementById("waveTrendSlot");
       const chartColor = phaseColor;
+      const country =
+        (k && k.country) ||
+        (window.CycleState && window.CycleState.country) ||
+        "US";
+      const equityMeta = waveEquityMeta(country);
+      const equityCache = Object.create(null);
+      let equityLoadToken = 0;
       const xUnit =
         window.CycleState.lang === "en"
           ? "Time"
@@ -324,12 +357,22 @@ window.CyclePages.data = (function () {
             ? "時間"
             : "时间";
 
-      function paint(span) {
+      function setEquityLegend(visible) {
+        const leg = document.getElementById("waveOverlayLegend");
+        const note = document.getElementById("waveEquityNote");
+        const lab = document.getElementById("waveEquityLab");
+        if (lab) lab.textContent = equityMeta.label;
+        if (leg) leg.hidden = !visible;
+        if (note) note.hidden = !visible;
+      }
+
+      function paint(span, equitySeries) {
         const series = waveChartSeries(k, macro, fg, span);
         const blinkAt =
           series && series.length
             ? String(series[series.length - 1].d)
             : String(Math.round(k.year));
+        const hasEquity = !!(equitySeries && equitySeries.length);
         if (chartCtl && chartCtl.destroy) chartCtl.destroy();
         chartCtl = window.CycleCharts.lineChart(canvas, series, {
           color: chartColor,
@@ -339,18 +382,52 @@ window.CyclePages.data = (function () {
           xTicks: 7,
           padL: 40,
           padR: 12,
+          overlay: hasEquity
+            ? {
+                points: equitySeries,
+                color: equityMeta.color,
+                label: equityMeta.label,
+              }
+            : null,
         });
+        setEquityLegend(hasEquity);
         if (trendSlot) {
           trendSlot.innerHTML = waveTrendHtml(waveTrendDir(series, k));
         }
       }
 
-      paint(spanKey);
+      async function paintWithEquity(span) {
+        paint(span, equityCache[span] || null);
+        const range = spanToAssetRange(span);
+        if (equityCache[span]) return;
+        if (
+          !window.CycleAPI ||
+          typeof window.CycleAPI.fetchAssetHistory !== "function"
+        ) {
+          return;
+        }
+        const token = ++equityLoadToken;
+        try {
+          const hist = await window.CycleAPI.fetchAssetHistory(
+            equityMeta.symbol,
+            range
+          );
+          if (token !== equityLoadToken) return;
+          const series =
+            hist && Array.isArray(hist.series) ? hist.series : null;
+          if (series && series.length) {
+            equityCache[span] = series;
+            if (spanKey === span) paint(span, series);
+          }
+        } catch (_) {}
+      }
+
+      paintWithEquity(spanKey);
       const spanEl = document.getElementById("kSpanSelect");
       if (spanEl) {
         window.CycleSelect.mount(spanEl, waveSpanOptions(), spanKey, (v) => {
           spanKey = v;
-          paint(v);
+          paintWithEquity(v);
         });
       }
       if (window.CycleAIUI && window.CycleAIUI.mount) {

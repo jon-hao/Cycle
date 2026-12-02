@@ -26,6 +26,35 @@ window.CycleCharts = (function () {
     return [...new Set(idxs)];
   }
 
+  function yearKeyOf(d) {
+    const s = String(d || "");
+    const m = s.match(/^(\d{4})/);
+    return m ? m[1] : s.slice(0, 4);
+  }
+
+  /** 把叠加序列按主序列年份对齐（年内取最后点；向前填充） */
+  function alignOverlayToMain(mainPoints, overlayPoints) {
+    if (!mainPoints || !mainPoints.length) return [];
+    if (!overlayPoints || !overlayPoints.length) {
+      return mainPoints.map(() => null);
+    }
+    const byY = new Map();
+    overlayPoints.forEach((p) => {
+      if (p == null || p.v == null || Number.isNaN(Number(p.v))) return;
+      byY.set(yearKeyOf(p.d), Number(p.v));
+    });
+    let last = null;
+    let started = false;
+    return mainPoints.map((p) => {
+      const k = yearKeyOf(p.d);
+      if (byY.has(k)) {
+        last = byY.get(k);
+        started = true;
+      }
+      return started && last != null ? last : null;
+    });
+  }
+
   function lineChart(canvas, points, opts) {
     const o = Object.assign(
       {
@@ -38,6 +67,7 @@ window.CycleCharts = (function () {
         xUnit: "",
         yUnit: "",
         xTicks: 5,
+        overlay: null,
       },
       opts || {}
     );
@@ -84,6 +114,18 @@ window.CycleCharts = (function () {
       const line = themeColor("--line", "#ccc");
       const yAt = (v) => padT + ih - ((v - min) / span) * ih;
       const crossesZero = min < 0 && max > 0;
+      const ov = o.overlay;
+      const ovAligned =
+        ov && ov.points && ov.points.length
+          ? alignOverlayToMain(points, ov.points)
+          : null;
+      const ovVals = ovAligned
+        ? ovAligned.filter((v) => v != null && !Number.isNaN(v))
+        : [];
+      const ovMin = ovVals.length ? Math.min(...ovVals) : 0;
+      const ovMax = ovVals.length ? Math.max(...ovVals) : 1;
+      const ovSpan = ovMax - ovMin || 1;
+      const yOv = (v) => padT + ih - ((v - ovMin) / ovSpan) * ih;
 
       ctx.strokeStyle = line;
       ctx.lineWidth = 1;
@@ -135,6 +177,31 @@ window.CycleCharts = (function () {
       }
       ctx.fill();
 
+      // 权益叠加：独立纵轴缩放，虚线，形态对照
+      if (ovAligned && ovVals.length >= 2) {
+        ctx.beginPath();
+        let started = false;
+        ovAligned.forEach((v, i) => {
+          if (v == null || Number.isNaN(v)) {
+            started = false;
+            return;
+          }
+          const x = padL + (iw * i) / Math.max(1, points.length - 1);
+          const y = yOv(v);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        });
+        ctx.strokeStyle = (ov && ov.color) || "#6b7280";
+        ctx.lineWidth = 1.7;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
       if (o.blinkAt != null && xy[blinkIdx]) {
         const pulse =
           0.35 + 0.65 * (0.5 + 0.5 * Math.sin((performance.now() - state.t0) / 280));
@@ -162,17 +229,24 @@ window.CycleCharts = (function () {
       ctx.arc(cur.x, cur.y, 5, 0, Math.PI * 2);
       ctx.fillStyle = o.color;
       ctx.fill();
+      if (ovAligned && ovAligned[i] != null) {
+        ctx.beginPath();
+        ctx.arc(cur.x, yOv(ovAligned[i]), 4, 0, Math.PI * 2);
+        ctx.fillStyle = (ov && ov.color) || "#6b7280";
+        ctx.fill();
+      }
 
       // 顶部读数
       ctx.fillStyle = ink;
       ctx.font = "12px 'Microsoft YaHei', sans-serif";
       ctx.textAlign = "left";
       const yUnit = o.yUnit || "";
-      ctx.fillText(
-        `${formatTickLabel(cur.p.d)}  ·  ${cur.p.v.toFixed(2)}${yUnit}`,
-        padL,
-        16
-      );
+      let readout = `${formatTickLabel(cur.p.d)}  ·  ${cur.p.v.toFixed(2)}${yUnit}`;
+      if (ovAligned && ovAligned[i] != null) {
+        const lab = (ov && ov.label) || "";
+        readout += `  ·  ${lab ? lab + " " : ""}${Number(ovAligned[i]).toFixed(0)}`;
+      }
+      ctx.fillText(readout, padL, 16);
 
       // Y 轴刻度 + 单位
       ctx.fillStyle = muted;
