@@ -384,8 +384,21 @@ window.CycleKondratiev = (function () {
   }
 
   /**
-   * 中国：临时轻量版（待按中国文献重做）
-   * 仅用现有序列占位，不复用美国趋势/拐头参数。
+   * 中国：货币–信用主轴 + 实体景气辅证
+   *
+   * 理论基础（摘要）：
+   * - 传统美林（产出缺口×CPI）在中国正确率偏低（约 28%–40%），因多目标货币政策、
+   *   监管/改革冲击、CPI 食品能源绑架等（华泰等回顾；ASSAH 中国可行性研究）。
+   * - 「宽/紧货币 × 宽/紧信用」改良时钟与资产轮动更贴中国传导链，公开回测正确率约 73%
+   *   （宽货币紧信用→债/衰退；宽货币宽信用→股/复苏；紧货币宽信用→商品/过热；
+   *    紧货币紧信用→现金/滞胀）。
+   * - 月度实务上常用 PMI 替代滞后 GDP 缺口，并对序列做趋势/拐头处理
+   *   （UNIGE TAA；上海证券等 PMI×CPI 检验）。
+   *
+   * 映射到本盘四象限（保持 growth↑inflation↓=复苏 等语义）：
+   *   growthScore  ≈ 信用宽松 + 实体景气
+   *   inflationScore≈ −货币宽松 + 物价拐头
+   *   ⇒ 宽货币宽信用→复苏；紧货币宽信用→繁荣；紧货币紧信用→滞胀；宽货币紧信用→萧条
    */
   function macroScoresCN(macro) {
     const m = macro || {};
@@ -398,31 +411,74 @@ window.CycleKondratiev = (function () {
     const retail = m.retailYoY != null ? Number(m.retailYoY) : null;
     const credit = m.creditYoY != null ? Number(m.creditYoY) : null;
     const m2 = m.m2YoY != null ? Number(m.m2YoY) : null;
-    const unrate = m.unrate != null ? Number(m.unrate) : null;
-    const cpiMom = seriesDelta(m.cpiHistory, 1);
-    const ppiMom = seriesDelta(m.ppiHistory, 1);
+    const rate = m.policyRate != null ? Number(m.policyRate) : null;
+    const housing = m.housingYoY != null ? Number(m.housingYoY) : null;
 
-    const inflationScore = weightedAvg([
-      infl != null ? { v: (infl - 2) / 2.5, w: 1.2 } : null,
-      cpiMom != null ? { v: cpiMom / 0.35, w: 1.0 } : null,
-      ppi != null ? { v: ppi / 4, w: 0.8 } : null,
-      ppiMom != null ? { v: ppiMom / 0.5, w: 0.5 } : null,
+    const rateMom = seriesDelta(m.rateHistory, 1);
+    const creditGap = seriesTrendGap(m.creditYoYHistory, 24, 2.5);
+    const creditTurn = seriesTurn(m.creditYoYHistory, 6, 2.0);
+    const m2Gap = seriesTrendGap(m.m2YoYHistory, 24, 2.5);
+    const m2Turn = seriesTurn(m.m2YoYHistory, 6, 2.0);
+    const housingGap = seriesTrendGap(m.housingYoYHistory, 24, 8);
+    const indproGap = seriesTrendGap(m.indproYoYHistory, 24, 3);
+    const gdpGap = seriesTrendGap(m.gdpYoYHistory, 16, 2);
+    const retailGap = seriesTrendGap(m.retailYoYHistory, 24, 4);
+    const pmiTurn = seriesTurn(m.pmiHistory, 3, 2.0);
+    const cpiTurn6 = seriesTurn(m.cpiHistory, 6, 0.7);
+    const cpiTurn12 = seriesTurn(m.cpiHistory, 12, 1.0);
+    const ppiTurn6 = seriesTurn(m.ppiHistory, 6, 2.0);
+
+    // 宽货币 (+)：降息、M2 高于趋势/拐头向上、实际利率下行
+    const moneyEase = weightedAvg([
+      rateMom != null ? { v: -rateMom / 0.12, w: 1.6 } : null,
+      m2Gap != null ? { v: m2Gap, w: 1.3 } : null,
+      m2Turn != null ? { v: m2Turn, w: 1.1 } : null,
+      rate != null && infl != null
+        ? { v: -(rate - infl) / 2.0, w: 0.9 }
+        : null,
+    ]);
+
+    // 宽信用 (+)：贷款同比高于趋势/拐头向上；地产开工为需求侧弱信号
+    const creditEase = weightedAvg([
+      creditGap != null ? { v: creditGap, w: 1.7 } : null,
+      creditTurn != null ? { v: creditTurn, w: 1.4 } : null,
+      housingGap != null ? { v: housingGap, w: 0.5 } : null,
+      credit != null ? { v: (credit - 10) / 6, w: 0.4 } : null,
+    ]);
+
+    // 实体景气：PMI 荣枯 + 工业/GDP/零售相对趋势（辅证，非美国权重）
+    const realActivity = weightedAvg([
+      pmi != null ? { v: (pmi - 50) / 2.5, w: 1.7 } : null,
+      pmiTurn != null ? { v: pmiTurn, w: 1.0 } : null,
+      indproGap != null ? { v: indproGap, w: 1.1 } : null,
+      gdpGap != null ? { v: gdpGap, w: 0.9 } : null,
+      retailGap != null ? { v: retailGap, w: 0.8 } : null,
+    ]);
+
+    // 物价压力：拐头为主（中国 CPI 食品能源扰动大）；PPI 反映工业通缩/再通胀
+    const pricePressure = weightedAvg([
+      cpiTurn6 != null ? { v: cpiTurn6, w: 1.3 } : null,
+      cpiTurn12 != null ? { v: cpiTurn12, w: 1.0 } : null,
+      ppiTurn6 != null ? { v: ppiTurn6, w: 1.1 } : null,
+      infl != null ? { v: (infl - 2) / 2.5, w: 0.45 } : null,
+      ppi != null ? { v: ppi / 5, w: 0.35 } : null,
     ]);
 
     const growthScore = weightedAvg([
-      pmi != null ? { v: (pmi - 50) / 2.5, w: 1.6 } : null,
-      indpro != null ? { v: indpro / 4, w: 1.3 } : null,
-      gdp != null ? { v: (gdp - 5) / 2.5, w: 1.2 } : null,
-      retail != null ? { v: retail / 5, w: 0.9 } : null,
-      credit != null ? { v: credit / 6, w: 0.7 } : null,
-      m2 != null ? { v: m2 / 6, w: 0.5 } : null,
-      unrate != null ? { v: (5.2 - unrate) / 1.5, w: 0.6 } : null,
+      { v: creditEase, w: 1.25 },
+      { v: realActivity, w: 0.95 },
+    ]);
+
+    // −moneyEase：宽货币压低该轴 → 与宽信用组合落入「复苏」象限
+    const inflationScore = weightedAvg([
+      { v: moneyEase != null ? -moneyEase : null, w: 1.15 },
+      { v: pricePressure, w: 0.9 },
     ]);
 
     return {
       growthScore,
       inflationScore,
-      profile: "CN-interim",
+      profile: "CN-money-credit",
       inputs: {
         cpi: infl,
         ppi,
@@ -432,9 +488,17 @@ window.CycleKondratiev = (function () {
         retail,
         credit,
         m2,
-        unrate,
-        cpiMom,
-        ppiMom,
+        rate,
+        housing,
+        moneyEase,
+        creditEase,
+        realActivity,
+        pricePressure,
+        rateMom,
+        creditGap,
+        m2Gap,
+        cpiTurn6,
+        ppiTurn6,
       },
     };
   }
@@ -523,7 +587,7 @@ window.CycleKondratiev = (function () {
         growthScore,
         inflationScore,
         inputs: scores.inputs,
-        profile: scores.profile || (code === "CN" ? "CN-interim" : "US"),
+        profile: scores.profile || (code === "CN" ? "CN-money-credit" : "US"),
         smoothMonths: SCORE_SMOOTH_MONTHS,
       },
       lang,
