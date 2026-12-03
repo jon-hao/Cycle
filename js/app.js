@@ -221,8 +221,8 @@ window.CycleSelect = (function () {
   let loginLangCtl = null;
   let autoTimer = null;
   let appReady = false;
-  // 金十快讯近实时；3 分钟兼顾新鲜度与 Lambda 免费额度（开开关约 480 次/页/天）
-  const AUTO_MS = 3 * 60 * 1000;
+  // 单用户：5 分钟足够追金十；宽屏 force 刷新约 8–15 次 HApi/轮，约 3.5 万次/月量级，远低于 90 万 soft quota
+  const AUTO_MS = 5 * 60 * 1000;
 
   function langOptions() {
     return [
