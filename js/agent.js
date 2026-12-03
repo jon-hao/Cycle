@@ -1,6 +1,7 @@
 /** Cycle Agent 对话弹窗（仅内存，不写 localStorage） */
 window.CycleAgent = (function () {
   let memMsgs = [];
+  let statusUnsub = null;
 
   function load() {
     return memMsgs.slice();
@@ -178,13 +179,41 @@ window.CycleAgent = (function () {
     return [...history, { role: "user", content: userContent }];
   }
 
+  function modelStatusLine() {
+    const st =
+      window.CycleLLM && window.CycleLLM.getStatus
+        ? window.CycleLLM.getStatus()
+        : null;
+    if (!st || st.status === "ready") return "";
+    const lang = (window.CycleState && window.CycleState.lang) || "zh";
+    if (st.status === "downloading") {
+      const pct = Math.round((st.progress || 0) * 100);
+      return lang === "en"
+        ? `Model downloading… ${pct}%${st.text ? " · " + st.text : ""}`
+        : `模型下载中… ${pct}%${st.text ? " · " + st.text : ""}`;
+    }
+    if (st.status === "error") {
+      return lang === "en"
+        ? `Model error: ${st.text || "failed"}. Tap AI to retry.`
+        : `模型异常：${st.text || "失败"}。可再点 AI 重试。`;
+    }
+    return lang === "en"
+      ? "Model not ready yet — download starts when you open AI."
+      : "模型尚未就绪，打开 AI 时会开始下载。";
+  }
+
   function open() {
     const modal = document.getElementById("modal");
     const sheet = document.getElementById("sheet");
+    if (!modal || !sheet) {
+      console.warn("[Cycle] agent modal missing");
+      return;
+    }
     let msgs = load();
     let busy = false;
 
     function paint() {
+      const statusLine = modelStatusLine();
       const bodyHtml = msgs.length
         ? msgs
             .map(
@@ -192,7 +221,12 @@ window.CycleAgent = (function () {
                 `<div class="agent-msg ${escapeHtml(m.role)}">${formatMsg(m)}</div>`
             )
             .join("")
-        : `<div class="agent-msg system">${escapeHtml(window.t("agentEmpty"))}</div>`;
+        : `<div class="agent-msg system">${escapeHtml(
+            statusLine || window.t("agentEmpty")
+          )}</div>`;
+      const statusHtml = statusLine && msgs.length
+        ? `<div class="agent-msg system">${escapeHtml(statusLine)}</div>`
+        : "";
 
       sheet.className = "sheet agent-sheet";
       sheet.innerHTML = `
@@ -207,7 +241,7 @@ window.CycleAgent = (function () {
             )}">×</button>
           </div>
         </div>
-        <div class="agent-body" id="agentBody">${bodyHtml}</div>
+        <div class="agent-body" id="agentBody">${statusHtml}${bodyHtml}</div>
         <div class="agent-foot">
           <input type="text" id="agentInput" placeholder="${window.t(
             "agentPlaceholder"
@@ -225,19 +259,23 @@ window.CycleAgent = (function () {
       document.documentElement.classList.add("modal-open");
 
       const body = sheet.querySelector("#agentBody");
-      body.scrollTop = body.scrollHeight;
+      if (body) body.scrollTop = body.scrollHeight;
 
       sheet.querySelectorAll("[data-close]").forEach((b) => {
         b.addEventListener("click", close);
       });
-      sheet.querySelector("#agentClear").addEventListener("click", () => {
-        clear();
-        msgs = [];
-        paint();
-      });
+      const clearBtn = sheet.querySelector("#agentClear");
+      if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+          clear();
+          msgs = [];
+          paint();
+        });
+      }
 
       const input = sheet.querySelector("#agentInput");
       const mic = sheet.querySelector("#agentMic");
+      if (!input || !mic) return;
 
       async function send(text) {
         const q = String(text || "").trim();
@@ -376,12 +414,43 @@ window.CycleAgent = (function () {
       input.focus();
     }
 
+    if (statusUnsub) {
+      try {
+        statusUnsub();
+      } catch (_) {}
+      statusUnsub = null;
+    }
+    if (
+      window.CycleLLM &&
+      window.CycleLLM.onState &&
+      window.CycleLLM.getStatus &&
+      window.CycleLLM.getStatus().status !== "ready"
+    ) {
+      statusUnsub = window.CycleLLM.onState(() => {
+        if (!document.documentElement.classList.contains("modal-open")) return;
+        if (!sheet.classList.contains("agent-sheet")) return;
+        const stLine = modelStatusLine();
+        const sys = sheet.querySelector(".agent-msg.system");
+        if (sys && stLine) sys.textContent = stLine;
+        else if (!stLine && sys && !msgs.length) {
+          sys.textContent = window.t("agentEmpty");
+        }
+      });
+    }
+
     paint();
   }
 
   function close() {
+    if (statusUnsub) {
+      try {
+        statusUnsub();
+      } catch (_) {}
+      statusUnsub = null;
+    }
     const modal = document.getElementById("modal");
     const sheet = document.getElementById("sheet");
+    if (!modal || !sheet) return;
     const ae = document.activeElement;
     if (ae && modal.contains(ae) && typeof ae.blur === "function") ae.blur();
     modal.classList.remove("open", "agent-modal");

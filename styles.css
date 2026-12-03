@@ -360,7 +360,7 @@ button,
   left: 0;
   right: 0;
   bottom: calc(12px + env(safe-area-inset-bottom));
-  z-index: 40;
+  z-index: 55;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -372,8 +372,11 @@ button,
 .model-fab {
   pointer-events: auto;
   position: relative;
+  z-index: 56;
   width: 52px;
   height: 52px;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
   border-radius: 50%;
   border: 1px solid var(--glass-border);
   background: var(--glass);
