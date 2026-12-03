@@ -2339,17 +2339,28 @@ form.login-card[hidden] {
   display: none !important;
 }
 
-/* —— 数据页国家切换 —— */
-.data-country-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 12px;
-  padding: 0 2px;
+/* —— 数据页国家切换：收进经济周期标题栏 —— */
+.data-country-park {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
-.data-country-bar .sq-select {
-  min-width: 120px;
+.data-country-slot {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.data-country-host .sq-select {
+  min-width: 108px;
+  max-width: 148px;
+}
+
+.data-country-host .sq-select-btn {
+  padding: 6px 10px;
+  font-size: 0.78rem;
 }
 
 /* —— 国家标签 —— */

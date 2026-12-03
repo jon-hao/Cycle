@@ -496,6 +496,7 @@ window.CyclePages.data = (function () {
           <section class="panel k-panel skel-card">
             <div class="panel-head">
               <h2 class="card-title">${window.t("kondratiev")}</h2>
+              <div id="dataCountrySlot" class="data-country-slot"></div>
             </div>
             <div class="skel-block skel-chart" aria-hidden="true"></div>
           </section>
@@ -525,24 +526,35 @@ window.CyclePages.data = (function () {
   let mem = null;
   let countryCtl = null;
 
+  function parkCountry(root) {
+    const host = root.querySelector("#dataCountryHost");
+    const park = root.querySelector("#dataCountryPark");
+    if (host && park && host.parentElement !== park) park.appendChild(host);
+  }
+
+  function placeCountry(root) {
+    const host = root.querySelector("#dataCountryHost");
+    const slot = root.querySelector("#dataCountrySlot");
+    if (host && slot) slot.appendChild(host);
+  }
+
   function ensureShell(root) {
-    let bar = root.querySelector("#dataCountryBar");
     let body = root.querySelector("#dataBody");
-    if (bar && body) {
-      const label = bar.querySelector(".card-label");
-      if (label) label.textContent = window.t("country");
+    let park = root.querySelector("#dataCountryPark");
+    let host = root.querySelector("#dataCountryHost");
+    if (body && park && host) {
       if (countryCtl && countryCtl.refresh) {
         countryCtl.refresh(countryOptions(), window.CycleState.country);
       }
-      return { bar, body };
+      return { body };
     }
     root.innerHTML = `
-      <div class="data-country-bar" id="dataCountryBar">
-        <span class="card-label">${window.t("country")}</span>
-        <div class="sq-select" id="dataCountrySelect" data-value="${window.CycleState.country}"></div>
+      <div id="dataCountryPark" class="data-country-park" hidden>
+        <div id="dataCountryHost" class="data-country-host">
+          <div class="sq-select" id="dataCountrySelect" data-value="${window.CycleState.country}"></div>
+        </div>
       </div>
       <div id="dataBody"></div>`;
-    bar = root.querySelector("#dataCountryBar");
     body = root.querySelector("#dataBody");
     const countryEl = root.querySelector("#dataCountrySelect");
     countryCtl = window.CycleSelect.mount(
@@ -557,7 +569,7 @@ window.CyclePages.data = (function () {
         render(root, { force: true });
       }
     );
-    return { bar, body };
+    return { body };
   }
 
   async function render(root, opts) {
@@ -571,7 +583,9 @@ window.CyclePages.data = (function () {
     let fg;
     const canSoft = soft && !force && mem && mem.code === code && mem.macro;
     if (!canSoft) {
+      parkCountry(root);
       body.innerHTML = bodySkeleton(code);
+      placeCountry(root);
     }
     if (canSoft) {
       macro = mem.macro;
@@ -585,6 +599,7 @@ window.CyclePages.data = (function () {
         mem = { code, macro, fg };
       } catch (e) {
         mem = null;
+        parkCountry(root);
         body.innerHTML = `<div class="empty">${window.t("loadError")}<br/><span class="tiny">${escapeHtml(
           String(e && e.message ? e.message : e)
         )}</span></div>`;
@@ -592,6 +607,7 @@ window.CyclePages.data = (function () {
       }
     }
     if (!macro && !fg) {
+      parkCountry(root);
       body.innerHTML = `<div class="empty">${window.t("loadError")}</div>`;
       return;
     }
@@ -606,11 +622,13 @@ window.CyclePages.data = (function () {
 
     const fgVal = fg ? Math.round(fg.value) : null;
     const trend = fg ? fgTrend(fg.history) : 0;
+    parkCountry(root);
     body.innerHTML = `
       <div class="hero-row">
         <section class="panel k-panel" id="kPanel">
           <div class="panel-head">
             <h2 class="card-title">${window.t("kondratiev")}</h2>
+            <div id="dataCountrySlot" class="data-country-slot"></div>
           </div>
           <button type="button" class="k-hit" id="openWave" aria-label="${window.t("kondratiev")}">
             <svg id="kQuad" class="k-quad"></svg>
@@ -773,6 +791,7 @@ window.CyclePages.data = (function () {
           : ""
       }
     `;
+    placeCountry(root);
 
     window.CycleCharts.kondratievQuadrant(root.querySelector("#kQuad"), k);
     if (fg) {
