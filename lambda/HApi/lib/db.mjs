@@ -10,6 +10,7 @@ import {
   PutCommand,
   DeleteCommand,
   QueryCommand,
+  UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 
 const TABLE = process.env.HAPI_TABLE || "HApi";
@@ -47,6 +48,32 @@ export async function dbDelete(pk, sk) {
       Key: { pk, sk },
     })
   );
+}
+
+/** 原子自增（限流计数等） */
+export async function dbIncr(pk, sk, field = "count", by = 1, extra) {
+  const names = { "#f": field };
+  const values = { ":z": 0, ":by": by };
+  let update = "SET #f = if_not_exists(#f, :z) + :by";
+  if (extra && typeof extra === "object") {
+    const keys = Object.keys(extra);
+    keys.forEach((k, i) => {
+      names[`#e${i}`] = k;
+      values[`:e${i}`] = extra[k];
+      update += `, #e${i} = :e${i}`;
+    });
+  }
+  const out = await client.send(
+    new UpdateCommand({
+      TableName: TABLE,
+      Key: { pk, sk },
+      UpdateExpression: update,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ReturnValues: "UPDATED_NEW",
+    })
+  );
+  return out.Attributes || {};
 }
 
 /** 同 pk 下列出全部 sk（分页最多约 1MB / 次） */

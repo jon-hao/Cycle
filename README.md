@@ -89,6 +89,17 @@ SSM Parameter 仍作配额回退。
 
 UTC 自然月默认 **90 万次**请求 / **36 万 GB-秒**（低于账号 Lambda Always Free）。超额 `429`，跨月清零。环境变量：`HAPI_MAX_REQUESTS` / `HAPI_MAX_GB_SECONDS`。
 
+### 未登录限流
+
+无有效会话的请求按 **IP** 限流（DynamoDB + TTL）：
+
+| 类型 | 默认 | 环境变量 |
+|------|------|----------|
+| 登录 / 改密（`hauth`/`cauth`） | **12 次 / 15 分钟** | `HAPI_AUTH_LIMIT` / `HAPI_RATE_WINDOW_SEC` |
+| 其它未登录撞库（缺 token / 坏 token） | **60 次 / 15 分钟** | `HAPI_UNAUTH_LIMIT` |
+
+超额返回 `429` + `Retry-After`。已登录用户不走此限流，仍受月度 soft quota 约束。
+
 ### 上游数据（均由 HApi 服务端拉取）
 
 | 能力 | 上游 |

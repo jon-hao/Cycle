@@ -27,6 +27,11 @@ import { handleHumanityMeta } from "./flows/humanityMeta.mjs";
 import { handleHumanityMedia } from "./lib/humanityMedia.mjs";
 import { withQuota, quotaStatus } from "./quota.mjs";
 import { normalizeApp, requireAppSession } from "./lib/appAuth.mjs";
+import {
+  clientIp,
+  checkUnauthRate,
+  rateLimitHeaders,
+} from "./lib/rateLimit.mjs";
 
 const FLOWS = {
   news: handleNews,
@@ -56,7 +61,7 @@ const PUBLIC_FLOW_ACTIONS = {
   cauth: new Set(["login", "password", "changepassword"]),
 };
 
-function json(statusCode, obj) {
+function json(statusCode, obj, extraHeaders) {
   const noStore =
     statusCode !== 200 ||
     (obj &&
@@ -69,10 +74,13 @@ function json(statusCode, obj) {
         obj.flow === "hmeta"));
   return {
     statusCode,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": noStore ? "no-store" : "private, no-store",
-    },
+    headers: Object.assign(
+      {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": noStore ? "no-store" : "private, no-store",
+      },
+      extraHeaders || {}
+    ),
     body: JSON.stringify(obj),
   };
 }
@@ -215,13 +223,60 @@ export async function handler(event) {
     const app = inferApp(flow, payload);
     if (app) payload.app = app;
 
-    if (!isPublicCall(flow, payload)) {
+    const ip = clientIp(event);
+    payload.__clientIp = ip;
+
+    // 未登录：按 IP 限流（登录/改密更严；无 token 撞业务接口也计入）
+    if (isPublicCall(flow, payload)) {
+      const rl = await checkUnauthRate(ip, "auth");
+      if (!rl.ok) {
+        return json(
+          429,
+          {
+            flow,
+            error: "too many requests",
+            login: true,
+            retryAfter: Math.max(1, rl.reset - Math.floor(Date.now() / 1000)),
+            limit: rl.limit,
+            windowSec: rl.windowSec,
+          },
+          Object.assign({ "retry-after": String(Math.max(1, rl.reset - Math.floor(Date.now() / 1000))) }, rateLimitHeaders(rl))
+        );
+      }
+    } else {
+      async function rejectUnauth(status, body) {
+        const rl = await checkUnauthRate(ip, "unauth");
+        const retryAfter = Math.max(1, rl.reset - Math.floor(Date.now() / 1000));
+        if (!rl.ok) {
+          return json(
+            429,
+            {
+              flow,
+              error: "too many requests",
+              login: true,
+              retryAfter,
+              limit: rl.limit,
+              windowSec: rl.windowSec,
+            },
+            Object.assign(
+              { "retry-after": String(retryAfter) },
+              rateLimitHeaders(rl)
+            )
+          );
+        }
+        return json(status, body, rateLimitHeaders(rl));
+      }
+
       if (!app) {
-        return json(401, { flow, error: "app required", login: true });
+        return await rejectUnauth(401, {
+          flow,
+          error: "app required",
+          login: true,
+        });
       }
       const sess = await requireAppSession(payload, app);
       if (!sess.ok) {
-        return json(sess.__status || 401, {
+        return await rejectUnauth(sess.__status || 401, {
           flow,
           error: sess.error || "login required",
           login: true,
