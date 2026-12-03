@@ -457,18 +457,35 @@ window.CycleSelect = (function () {
         ? window.CycleLLM.getStatus()
         : { status: "idle" }
     );
-    els.modelFab.addEventListener("click", () => {
+    els.modelFab.addEventListener("click", (ev) => {
+      if (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
       const st =
         window.CycleLLM && window.CycleLLM.getStatus
           ? window.CycleLLM.getStatus()
           : { status: "idle" };
-      if (st.status === "ready") {
-        if (window.CycleAgent && window.CycleAgent.open) window.CycleAgent.open();
-        return;
+      // idle / error：拉起下载；downloading / ready：不打断
+      if (
+        st.status !== "ready" &&
+        st.status !== "downloading" &&
+        window.CycleLLM &&
+        window.CycleLLM.startDownload
+      ) {
+        Promise.resolve(window.CycleLLM.startDownload()).catch((e) => {
+          console.warn("[Cycle] model download", e);
+        });
       }
-      if (st.status === "downloading") return;
-      if (window.CycleLLM && window.CycleLLM.startDownload) {
-        window.CycleLLM.startDownload();
+      // 始终打开 Agent（下载中也可进面板看状态 / 调试）
+      try {
+        if (window.CycleAgent && typeof window.CycleAgent.open === "function") {
+          window.CycleAgent.open();
+        } else {
+          console.warn("[Cycle] CycleAgent.open missing");
+        }
+      } catch (e) {
+        console.warn("[Cycle] open agent", e);
       }
     });
   }
