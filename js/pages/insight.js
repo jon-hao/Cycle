@@ -8,7 +8,9 @@ window.CyclePages.insight = (function () {
     const force = opts && opts.force;
 
     root.innerHTML = `
-      <section class="panel insight-panel">
+      <section class="panel insight-panel${soft ? "" : " page-loading"}"${
+        soft ? "" : ' aria-busy="true"'
+      }>
         <div class="panel-head insight-toolbar">
           <div class="seg seg-compact" id="insightTabs">
             <button type="button" data-tab="news" class="${tab === "news" ? "active" : ""}">${window.t("insightNews")}</button>
@@ -26,19 +28,27 @@ window.CyclePages.insight = (function () {
       });
     });
 
-    if (tab === "calendar") {
-      await window.CyclePages.calendar.render(body, {
-        soft,
-        force,
-        embedded: true,
-        allCountries: true,
-      });
-    } else {
-      await window.CyclePages.news.render(body, {
-        soft,
-        force,
-        embedded: true,
-      });
+    try {
+      if (tab === "calendar") {
+        await window.CyclePages.calendar.render(body, {
+          soft,
+          force,
+          embedded: true,
+          allCountries: true,
+        });
+      } else {
+        await window.CyclePages.news.render(body, {
+          soft,
+          force,
+          embedded: true,
+        });
+      }
+    } finally {
+      const panel = root.querySelector(".insight-panel");
+      if (panel) {
+        panel.classList.remove("page-loading");
+        panel.removeAttribute("aria-busy");
+      }
     }
   }
 

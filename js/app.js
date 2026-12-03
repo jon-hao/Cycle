@@ -212,6 +212,9 @@ window.CycleSelect = (function () {
     footer: document.getElementById("siteFooter"),
     indicator: document.getElementById("navIndicator"),
     refreshFab: document.getElementById("refreshFab"),
+    modelFab: document.getElementById("modelFab"),
+    modelFabLabel: document.getElementById("modelFabLabel"),
+    modelFabRing: document.getElementById("modelFabRing"),
   };
 
   let langCtl = null;
@@ -391,6 +394,11 @@ window.CycleSelect = (function () {
 
   let pageRenderSeq = 0;
   const VALID_PAGES = ["data", "relations", "insight"];
+  const WIDE_MQ = window.matchMedia("(min-width: 1441px)");
+
+  function isWideLayout() {
+    return WIDE_MQ.matches;
+  }
 
   function resolvePageFromHash() {
     const h = (location.hash || "").replace(/^#/, "");
@@ -409,6 +417,101 @@ window.CycleSelect = (function () {
     } catch (_) {}
   }
 
+  function paintModelFab(st) {
+    if (!els.modelFab) return;
+    const status = (st && st.status) || "idle";
+    els.modelFab.dataset.status = status;
+    const pct = Math.round(((st && st.progress) || 0) * 100);
+    if (els.modelFabRing) {
+      els.modelFabRing.style.setProperty(
+        "--p",
+        String((st && st.progress) || 0)
+      );
+    }
+    if (els.modelFabLabel) els.modelFabLabel.textContent = "AI";
+    if (status === "ready") {
+      els.modelFab.title = window.t("modelReady");
+    } else if (status === "downloading") {
+      els.modelFab.title =
+        window.t("modelDownloading") +
+        " " +
+        pct +
+        "%" +
+        (st && st.text ? " · " + st.text : "");
+    } else if (status === "error") {
+      els.modelFab.title =
+        window.t("modelError") + (st && st.text ? ": " + st.text : "");
+    } else {
+      els.modelFab.title = window.t("modelDownload");
+    }
+  }
+
+  function wireModelFab() {
+    if (!els.modelFab || els.modelFab.dataset.wired) return;
+    els.modelFab.dataset.wired = "1";
+    if (window.CycleLLM && window.CycleLLM.onState) {
+      window.CycleLLM.onState(paintModelFab);
+    }
+    paintModelFab(
+      window.CycleLLM && window.CycleLLM.getStatus
+        ? window.CycleLLM.getStatus()
+        : { status: "idle" }
+    );
+    els.modelFab.addEventListener("click", () => {
+      const st =
+        window.CycleLLM && window.CycleLLM.getStatus
+          ? window.CycleLLM.getStatus()
+          : { status: "idle" };
+      if (st.status === "ready") {
+        if (window.CycleAgent && window.CycleAgent.open) window.CycleAgent.open();
+        return;
+      }
+      if (st.status === "downloading") return;
+      if (window.CycleLLM && window.CycleLLM.startDownload) {
+        window.CycleLLM.startDownload();
+      }
+    });
+  }
+
+  async function renderWide(opts) {
+    els.main.classList.add("is-wide");
+    els.main.innerHTML = `
+      <div class="wide-grid">
+        <section class="wide-pane page-loading" id="pane-data" data-pane="data"></section>
+        <section class="wide-pane page-loading" id="pane-relations" data-pane="relations"></section>
+        <section class="wide-pane page-loading" id="pane-insight" data-pane="insight"></section>
+      </div>`;
+    const panes = {
+      data: document.getElementById("pane-data"),
+      relations: document.getElementById("pane-relations"),
+      insight: document.getElementById("pane-insight"),
+    };
+    await Promise.all(
+      VALID_PAGES.map(async (page) => {
+        const view = window.CyclePages[page];
+        const pane = panes[page];
+        if (!view || !view.render || !pane) return;
+        try {
+          await view.render(pane, opts || {});
+        } catch (e) {
+          console.warn("[Cycle] wide pane", page, e);
+          const msg = String(e && e.message ? e.message : e);
+          pane.innerHTML = `<button type="button" class="empty empty-retry" data-page-retry="${page}">${window.t(
+            "loadError"
+          )}<br/><span class="tiny">${msg
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")}</span></button>`;
+        } finally {
+          pane.classList.remove("page-loading");
+        }
+      })
+    );
+    els.main.querySelectorAll("[data-page-retry]").forEach((btn) => {
+      btn.addEventListener("click", () => renderPage(false, { force: true }));
+    });
+  }
+
   async function renderPage(withFx, opts) {
     const seq = ++pageRenderSeq;
     const page = window.CycleState.page;
@@ -417,7 +520,7 @@ window.CycleSelect = (function () {
     });
     moveIndicator(true);
 
-    if (withFx) {
+    if (withFx && !isWideLayout()) {
       els.main.classList.remove("page-enter");
       els.main.classList.add("page-exit");
       await new Promise((r) => setTimeout(r, 160));
@@ -427,6 +530,16 @@ window.CycleSelect = (function () {
     els.main.classList.remove("page-exit");
     els.main.classList.add("page-enter");
 
+    if (isWideLayout()) {
+      try {
+        await renderWide(opts || {});
+      } catch (e) {
+        console.warn("[Cycle] wide render", e);
+      }
+      return;
+    }
+
+    els.main.classList.remove("is-wide");
     const view = window.CyclePages[page];
     if (view && view.render) {
       try {
@@ -537,6 +650,16 @@ window.CycleSelect = (function () {
 
     window.addEventListener("resize", () => moveIndicator(false));
 
+    const onWideChange = () => {
+      if (!appReady) return;
+      renderPage(false, { soft: true });
+    };
+    if (WIDE_MQ.addEventListener) {
+      WIDE_MQ.addEventListener("change", onWideChange);
+    } else if (WIDE_MQ.addListener) {
+      WIDE_MQ.addListener(onWideChange);
+    }
+
     document.addEventListener(
       "touchmove",
       (e) => {
@@ -544,7 +667,11 @@ window.CycleSelect = (function () {
           if (!e.target.closest(".sheet")) e.preventDefault();
           return;
         }
-        if (!e.target.closest(".site-main") && !e.target.closest(".sheet")) {
+        if (
+          !e.target.closest(".site-main") &&
+          !e.target.closest(".wide-pane") &&
+          !e.target.closest(".sheet")
+        ) {
           e.preventDefault();
         }
       },
@@ -568,6 +695,7 @@ window.CycleSelect = (function () {
       applyTheme();
       wire();
       wireRefreshFab();
+      wireModelFab();
       wireLongPressCopy();
       appReady = true;
     }
@@ -576,6 +704,11 @@ window.CycleSelect = (function () {
     if (window.CycleLLM && window.CycleLLM.resumeIfNeeded) {
       window.CycleLLM.resumeIfNeeded();
     }
+    paintModelFab(
+      window.CycleLLM && window.CycleLLM.getStatus
+        ? window.CycleLLM.getStatus()
+        : { status: "idle" }
+    );
 
     // 刷新后回到上次页面（hash 优先，其次 localStorage）
     const page = resolvePageFromHash();

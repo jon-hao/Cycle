@@ -2,14 +2,40 @@ window.CyclePages = window.CyclePages || {};
 
 window.CyclePages.relations = (function () {
   const PIN_KEY = "cycle-relations-pins";
+  /** 可量化代理：政策/情绪/利率/风险偏好/商品；地缘政治靠检索叙事补全 */
   const FACTOR_DEFS = [
-    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield" },
-    { id: "tyx", symbol: "^TYX", nameZh: "美债30年收益率", nameEn: "US 30Y Yield" },
-    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY" },
-    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude" },
-    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX" },
-    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold" },
+    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
+    { id: "tyx", symbol: "^TYX", nameZh: "美债30年收益率", nameEn: "US 30Y Yield", kind: "rates" },
+    { id: "irx", symbol: "^IRX", nameZh: "美债3月收益率", nameEn: "US 3M Yield", kind: "policy" },
+    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
+    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
+    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
+    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "growth" },
+    { id: "zb", symbol: "ZB=F", nameZh: "美债期货", nameEn: "US Bond Futures", kind: "rates" },
   ];
+
+  const FACTOR_DEFS_CN = [
+    { id: "sse", symbol: "000001.SS", nameZh: "上证指数", nameEn: "SSE Composite", kind: "equity" },
+    { id: "hsi", symbol: "^HSI", nameZh: "恒生指数", nameEn: "Hang Seng", kind: "equity" },
+    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
+    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
+    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
+    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
+    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "growth" },
+  ];
+
+  function factorUniverse(asset) {
+    const isCn =
+      (asset &&
+        (/(\.SS|\.SZ|\.SH)$/i.test(asset.symbol) ||
+          /上证|沪深|恒生|A股|中国/i.test(
+            String(asset.nameZh || asset.name || "")
+          ))) ||
+      (window.CycleState && window.CycleState.country === "CN");
+    return isCn ? FACTOR_DEFS_CN : FACTOR_DEFS;
+  }
 
   const DEFAULTS = [
     { id: "es", symbol: "ES=F", nameZh: "标普500期货主连", nameEn: "S&P 500 Futures", period: "1y" },
@@ -168,7 +194,79 @@ window.CyclePages.relations = (function () {
   }
 
   function pickFactors(asset) {
-    return FACTOR_DEFS.filter((f) => f.symbol !== asset.symbol).slice(0, 5);
+    return factorUniverse(asset)
+      .filter((f) => f.symbol !== asset.symbol)
+      .slice(0, 7);
+  }
+
+  async function qualitativeNote(asset, top, period) {
+    const lang = window.CycleState.lang;
+    const name = assetName(asset);
+    const corrLine = (top || [])
+      .map(
+        (f) =>
+          `${f.name}: corr=${f.corr.toFixed(2)}, kind=${f.kind || "stat"}`
+      )
+      .join("; ");
+    let searchBits = "";
+    if (window.CycleAPI && window.CycleAPI.searchWeb) {
+      try {
+        const q =
+          lang === "en"
+            ? `${name} drivers geopolitics policy rates sentiment`
+            : `${name} 驱动 地缘政治 政策 美债 情绪`;
+        const data = await window.CycleAPI.searchWeb(q);
+        const rows = (data && data.results) || [];
+        searchBits = rows
+          .slice(0, 4)
+          .map((r) => `- ${r.title || ""}: ${String(r.snippet || "").slice(0, 100)}`)
+          .join("\n");
+      } catch (_) {}
+    }
+    if (
+      window.CycleLLM &&
+      window.CycleLLM.chat &&
+      window.CycleLLM.getStatus &&
+      window.CycleLLM.getStatus().status === "ready"
+    ) {
+      try {
+        const system =
+          lang === "en"
+            ? "You are a macro desk. Combine statistical correlations with geopolitics/policy/sentiment from search notes. 2-4 short Chinese or English sentences matching user language. Say correlation≠causation. No trade calls."
+            : "你是宏观研究助手。把统计相关性与检索里的地缘政治/国家政策/情绪/利率线索合成 2–4 句综合关系判断。必须强调相关≠因果。禁止喊买卖。";
+        const user =
+          (lang === "en"
+            ? `Asset ${name}, window ${period}. Stats: ${corrLine}\nSearch:\n${searchBits || "(none)"}\nWrite a brief integrated driver read.`
+            : `资产 ${name}，窗口 ${period}。统计：${corrLine}\n检索：\n${searchBits || "（无）"}\n请写综合驱动关系（利率/政策/情绪/地缘），勿只复述相关系数。`);
+        const live = await window.CycleLLM.chat(system, user, null, {
+          max_tokens: 180,
+        });
+        if (live && live.ok && live.text) return live.text.trim();
+      } catch (_) {}
+    }
+    if (top && top.length) {
+      const lead = top[0];
+      const kindHint =
+        lead.kind === "rates" || lead.kind === "policy"
+          ? lang === "en"
+            ? "rates/policy"
+            : "利率/政策"
+          : lead.kind === "sentiment"
+            ? lang === "en"
+              ? "risk sentiment"
+              : "风险情绪"
+            : lead.kind === "geo"
+              ? lang === "en"
+                ? "geo/commodity"
+                : "地缘/商品"
+              : lang === "en"
+                ? "macro proxy"
+                : "宏观代理";
+      return lang === "en"
+        ? `Strongest measurable link: ${lead.name} (${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%, ${kindHint}). Geopolitics/policy need live search — enable AI model for fuller narrative. Correlation ≠ causation.`
+        : `可量化关联最强：${lead.name}（${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%，偏${kindHint}）。地缘/政策叙事需联网+模型补全。相关≠因果。`;
+    }
+    return null;
   }
 
   async function analyzeAsset(asset) {
@@ -191,6 +289,7 @@ window.CyclePages.relations = (function () {
         factors.push({
           id: f.id,
           symbol: f.symbol,
+          kind: f.kind,
           name: factorName(f),
           corr,
           series: h.series,
@@ -211,36 +310,7 @@ window.CyclePages.relations = (function () {
       markers = rollingCorrFlipMarkers(assetRet, fr, Math.min(60, Math.floor(assetRet.length / 4)));
     }
 
-    let note = null;
-    if (
-      window.CycleLLM &&
-      window.CycleLLM.chat &&
-      window.CycleLLM.getStatus &&
-      window.CycleLLM.getStatus().status === "ready"
-    ) {
-      try {
-        const summary = top
-          .map(
-            (f) =>
-              `${f.name}: corr=${f.corr.toFixed(2)}, share=${(f.weight * 100).toFixed(0)}%`
-          )
-          .join("; ");
-        const system =
-          "你是宏观研究助手。只根据用户给出的统计结果写一两句中文解释，禁止编造未提供的数据。必须强调相关≠因果。";
-        const user = `资产 ${assetName(asset)}，周期 ${period}，收益序列 Pearson：${summary}`;
-        const live = await window.CycleLLM.chat(system, user, null, {
-          max_tokens: 120,
-        });
-        if (live && live.ok && live.text) note = live.text.trim();
-      } catch (_) {}
-    }
-    if (!note && top.length) {
-      const lead = top[0];
-      note =
-        window.CycleState.lang === "en"
-          ? `Strongest statistical link: ${lead.name} (${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}% corr). Not causation.`
-          : `当前统计关联最强：${lead.name}（${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%）。相关≠因果。`;
-    }
+    const note = await qualitativeNote(asset, top, period);
 
     return {
       asset,
@@ -253,6 +323,31 @@ window.CyclePages.relations = (function () {
     };
   }
 
+  function kindLabel(kind) {
+    const lang = window.CycleState.lang;
+    const map =
+      lang === "en"
+        ? {
+            rates: "rates",
+            policy: "policy",
+            sentiment: "sentiment",
+            geo: "geo",
+            fx: "FX",
+            growth: "growth",
+            equity: "equity",
+          }
+        : {
+            rates: "利率",
+            policy: "政策",
+            sentiment: "情绪",
+            geo: "地缘",
+            fx: "汇率",
+            growth: "增长",
+            equity: "股市",
+          };
+    return map[kind] || "";
+  }
+
   function factorChips(factors) {
     if (!factors || !factors.length) {
       return `<div class="rel-factors muted tiny">${window.t("missing")}</div>`;
@@ -260,9 +355,12 @@ window.CyclePages.relations = (function () {
     return `<ul class="rel-factors">${factors
       .map((f) => {
         const up = f.corr >= 0;
+        const k = kindLabel(f.kind);
         return `<li class="${up ? "pos" : "neg"}">
           <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
-          <span class="rel-fname">${escapeHtml(f.name)}</span>
+          <span class="rel-fname">${escapeHtml(f.name)}${
+          k ? `<span class="rel-kind"> · ${escapeHtml(k)}</span>` : ""
+        }</span>
           <span class="rel-pct">${(f.weight * 100).toFixed(0)}%</span>
         </li>`;
       })
@@ -591,7 +689,7 @@ window.CyclePages.relations = (function () {
     let pins = [];
 
     root.innerHTML = `
-      <section class="panel rel-panel">
+      <section class="panel rel-panel page-loading" aria-busy="true">
         <div class="panel-head">
           <h2 class="card-title">${window.t("navRelations")}</h2>
         </div>
@@ -659,6 +757,11 @@ window.CyclePages.relations = (function () {
         })
       );
       if (seq !== renderSeq) return;
+      const panel = root.querySelector(".rel-panel");
+      if (panel) {
+        panel.classList.remove("page-loading");
+        panel.removeAttribute("aria-busy");
+      }
 
       grid.querySelectorAll(".rel-card").forEach((card) => {
         const symbol = decodeURIComponent(card.dataset.symbol);

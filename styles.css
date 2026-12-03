@@ -316,6 +316,23 @@ button,
   min-height: 0;
 }
 
+/* loading：占满可视高度（不额外制造滚动），结构宽度与 loaded 一致 */
+.page-loading {
+  min-height: calc(100dvh - var(--header-h) - var(--footer-h) - 40px);
+  display: flex;
+  flex-direction: column;
+}
+
+.page-loading .skel-block.skel-list {
+  flex: 1;
+  min-height: 180px;
+}
+
+.page-loading .skel-block.skel-chart {
+  flex: 1;
+  min-height: 160px;
+}
+
 .site-main.page-exit {
   opacity: 0;
   transform: translateY(8px);
@@ -461,6 +478,64 @@ button,
   backdrop-filter: blur(18px) saturate(1.35);
   -webkit-backdrop-filter: blur(18px) saturate(1.35);
   box-shadow: 0 10px 30px rgba(21, 32, 51, 0.12);
+}
+
+/* 宽屏：三页平铺，不再靠底部切换 */
+.wide-grid {
+  display: none;
+}
+
+@media (min-width: 1441px) {
+  .site-main {
+    width: 100%;
+    max-width: none;
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .site-main.is-wide {
+    overflow: hidden;
+  }
+
+  .site-main.is-wide .wide-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr);
+    gap: 14px;
+    height: calc(100dvh - var(--header-h) - 28px);
+    min-height: calc(100dvh - var(--header-h) - 28px);
+    align-items: stretch;
+  }
+
+  .wide-pane {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 12px;
+    scrollbar-width: none;
+  }
+
+  .wide-pane::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  .wide-pane.page-loading {
+    min-height: 100%;
+  }
+
+  .site-footer .footer-pill {
+    display: none;
+  }
+
+  .site-footer {
+    justify-content: flex-end;
+    padding-right: 22px;
+  }
 }
 
 .nav-btn {
@@ -2495,6 +2570,11 @@ form.login-card[hidden] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.rel-kind {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .rel-pct {
