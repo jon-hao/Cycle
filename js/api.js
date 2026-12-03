@@ -990,10 +990,110 @@ window.CycleAPI = (function () {
     return d && Array.isArray(d.pins) ? d.pins : pins || [];
   }
 
+  /** A 股指数 → 东财 secid（Yahoo 对中国指数经常空返回） */
+  function eastmoneySecidForSymbol(symbol) {
+    const s = String(symbol || "").trim().toUpperCase();
+    if (!s) return null;
+    if (s === "000300.SS" || s === "000300.SH" || s === "399300.SZ" || s === "000300")
+      return { secid: "1.000300", name: "沪深300" };
+    if (s === "000001.SS" || s === "000001.SH" || s === "000001")
+      return { secid: "1.000001", name: "上证指数" };
+    if (s === "399001.SZ" || s === "399001")
+      return { secid: "0.399001", name: "深证成指" };
+    if (s === "399006.SZ" || s === "399006")
+      return { secid: "0.399006", name: "创业板指" };
+    const m = s.match(/^(\d{6})\.(SS|SH|SZ)$/);
+    if (m) {
+      const code = m[1];
+      const mkt = m[2] === "SZ" ? "0" : "1";
+      return { secid: mkt + "." + code, name: code };
+    }
+    return null;
+  }
+
+  function parseEastmoneyKlines(data, symbol, name) {
+    const rows =
+      (data && data.data && Array.isArray(data.data.klines) && data.data.klines) ||
+      [];
+    const series = [];
+    rows.forEach((row) => {
+      const parts = String(row || "").split(",");
+      if (parts.length < 3) return;
+      const d = parts[0];
+      const close = Number(parts[2]);
+      if (!d || Number.isNaN(close)) return;
+      series.push({ d, v: close });
+    });
+    if (!series.length) return null;
+    return {
+      flow: "assets",
+      action: "history",
+      symbol,
+      name: (data && data.data && data.data.name) || name || symbol,
+      currency: "CNY",
+      source: "eastmoney",
+      series,
+    };
+  }
+
+  /** 东财月K：JSONP 绕过 CORS，专供 A 股指数 */
+  async function fetchEastmoneyIndexHistory(symbol, range) {
+    const meta = eastmoneySecidForSymbol(symbol);
+    if (!meta) return null;
+    const r = String(range || "10y").toLowerCase();
+    const now = new Date();
+    let beg = "20050101";
+    if (r === "10y" || r === "10") {
+      beg = String(now.getFullYear() - 10) + "0101";
+    } else if (r === "50y" || r === "50") {
+      beg = "19900101";
+    } else if (r === "100y" || r === "100" || r === "max") {
+      beg = "19900101";
+    } else if (r === "1y" || r === "1") {
+      beg = String(now.getFullYear() - 1) + "0101";
+    }
+    const end =
+      now.getFullYear() +
+      String(now.getMonth() + 1).padStart(2, "0") +
+      String(now.getDate()).padStart(2, "0");
+    const url =
+      "https://push2his.eastmoney.com/api/qt/stock/kline/get" +
+      "?secid=" +
+      encodeURIComponent(meta.secid) +
+      "&ut=fa5fd1943c7b386f172d6893dbfba10b" +
+      "&fields1=f1,f2,f3,f4,f5,f6" +
+      "&fields2=f51,f52,f53,f54,f55,f56,f57" +
+      "&klt=103&fqt=1" +
+      "&beg=" +
+      beg +
+      "&end=" +
+      end +
+      "&lmt=1000000";
+    try {
+      const data = await getJSONP(url, { param: "cb", timeout: 20000 });
+      const parsed = parseEastmoneyKlines(data, symbol, meta.name);
+      if (parsed && parsed.series.length) return parsed;
+    } catch (_) {}
+    // JSONP 失败再试 CORS 代理
+    try {
+      const data = await yahooCorsJson(url);
+      const parsed = parseEastmoneyKlines(data, symbol, meta.name);
+      if (parsed && parsed.series.length) return parsed;
+    } catch (_) {}
+    return null;
+  }
+
   async function fetchAssetHistory(symbol, range) {
     const sym = String(symbol || "").trim();
     if (!sym) return null;
     const r = String(range || "1y").toLowerCase();
+
+    // A 股指数优先东财（Yahoo 对中国指数经常空返回）
+    if (eastmoneySecidForSymbol(sym)) {
+      const em = await fetchEastmoneyIndexHistory(sym, range);
+      if (em && em.series && em.series.length) return em;
+    }
+
     // 50y/100y 需 period1；旧版 HApi 会误落到 1y，故长跨度优先走 Yahoo
     const longRange =
       r === "50y" || r === "50" || r === "100y" || r === "100" || r === "max";

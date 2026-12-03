@@ -165,10 +165,79 @@ export async function handleAssets(payload) {
     };
   }
 
+  function eastmoneySecid(symbol) {
+    const s = String(symbol || "").trim().toUpperCase();
+    if (s === "000300.SS" || s === "000300.SH" || s === "399300.SZ" || s === "000300")
+      return { secid: "1.000300", name: "沪深300" };
+    if (s === "000001.SS" || s === "000001.SH" || s === "000001")
+      return { secid: "1.000001", name: "上证指数" };
+    if (s === "399001.SZ" || s === "399001")
+      return { secid: "0.399001", name: "深证成指" };
+    const m = s.match(/^(\d{6})\.(SS|SH|SZ)$/);
+    if (m) return { secid: (m[2] === "SZ" ? "0" : "1") + "." + m[1], name: m[1] };
+    return null;
+  }
+
+  async function fetchEastmoneyHistory(symbol, range) {
+    const meta = eastmoneySecid(symbol);
+    if (!meta) return null;
+    const r = String(range || "10y").toLowerCase();
+    const now = new Date();
+    let beg = "20050101";
+    if (r === "10y" || r === "10") beg = String(now.getFullYear() - 10) + "0101";
+    else if (r === "1y" || r === "1") beg = String(now.getFullYear() - 1) + "0101";
+    else beg = "19900101";
+    const end =
+      now.getFullYear() +
+      String(now.getMonth() + 1).padStart(2, "0") +
+      String(now.getDate()).padStart(2, "0");
+    const url =
+      "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" +
+      encodeURIComponent(meta.secid) +
+      "&ut=fa5fd1943c7b386f172d6893dbfba10b&fields1=f1,f2,f3,f4,f5,f6" +
+      "&fields2=f51,f52,f53,f54,f55,f56,f57&klt=103&fqt=1&beg=" +
+      beg +
+      "&end=" +
+      end +
+      "&lmt=1000000";
+    const res = await fetch(url, {
+      headers: { accept: "application/json", "user-agent": UA },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rows = (data && data.data && data.data.klines) || [];
+    const series = [];
+    rows.forEach((row) => {
+      const parts = String(row || "").split(",");
+      if (parts.length < 3) return;
+      const d = parts[0];
+      const close = Number(parts[2]);
+      if (!d || Number.isNaN(close)) return;
+      series.push({ d, v: close });
+    });
+    if (!series.length) return null;
+    return {
+      flow: "assets",
+      action: "history",
+      symbol,
+      name: (data.data && data.data.name) || meta.name,
+      currency: "CNY",
+      source: "eastmoney",
+      series,
+    };
+  }
+
   if (action === "history") {
     const symbol = String(payload.symbol || "").trim();
     if (!symbol) {
       return { flow: "assets", action: "history", __status: 400, error: "symbol required" };
+    }
+    // A 股指数优先东财
+    if (eastmoneySecid(symbol)) {
+      try {
+        const em = await fetchEastmoneyHistory(symbol, payload.range);
+        if (em && em.series && em.series.length) return em;
+      } catch (_) {}
     }
     const yr = rangeToYahoo(payload.range);
     let url =

@@ -212,7 +212,8 @@ window.CyclePages.data = (function () {
     ) {
       return null;
     }
-    const symbols = (meta && meta.symbols) || (meta && meta.symbol ? [meta.symbol] : []);
+    const symbols =
+      (meta && meta.symbols) || (meta && meta.symbol ? [meta.symbol] : []);
     let best = null;
     for (const sym of symbols) {
       try {
@@ -220,13 +221,17 @@ window.CyclePages.data = (function () {
         const series = hist && Array.isArray(hist.series) ? hist.series : null;
         if (!series || series.length < 2) continue;
         if (!best || series.length > best.series.length) {
-          best = { series, symbol: sym, name: hist.name };
+          best = { series, symbol: sym, name: hist.name, source: hist.source };
         }
-        // 足够覆盖多年就停
         const years = new Set(
-          series.map((p) => String(p.d || "").slice(0, 4)).filter((y) => /^\d{4}$/.test(y))
+          series
+            .map((p) => String(p.d || "").slice(0, 4))
+            .filter((y) => /^\d{4}$/.test(y))
         );
-        if (years.size >= 8) break;
+        // 东财月K 覆盖足够就停；Yahoo 偶发短序列继续试下一个代码
+        if (years.size >= 8 || (hist.source === "eastmoney" && series.length >= 24)) {
+          break;
+        }
       } catch (_) {}
     }
     return best;
