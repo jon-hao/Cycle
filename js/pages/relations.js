@@ -30,14 +30,38 @@ window.CyclePages.relations = (function () {
     { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals" },
   ];
 
+  /** 标签色（徽章） */
   const KIND_COLORS = {
-    sentiment: { fill: "rgba(228,87,46,0.16)", border: "rgba(228,87,46,0.55)", solid: "#e4572e" },
-    geo: { fill: "rgba(176,137,0,0.16)", border: "rgba(176,137,0,0.55)", solid: "#b08900" },
-    fx: { fill: "rgba(61,139,253,0.16)", border: "rgba(61,139,253,0.55)", solid: "#3d8bfd" },
-    rates: { fill: "rgba(124,92,191,0.16)", border: "rgba(124,92,191,0.55)", solid: "#7c5cbf" },
-    fundamentals: { fill: "rgba(15,110,86,0.16)", border: "rgba(15,110,86,0.55)", solid: "#0f6e56" },
-    economy: { fill: "rgba(42,157,143,0.16)", border: "rgba(42,157,143,0.55)", solid: "#2a9d8f" },
+    sentiment: { solid: "#c2410c", soft: "rgba(194,65,12,0.12)" },
+    geo: { solid: "#a16207", soft: "rgba(161,98,7,0.12)" },
+    fx: { solid: "#1d4ed8", soft: "rgba(29,78,216,0.12)" },
+    rates: { solid: "#7e22ce", soft: "rgba(126,34,206,0.12)" },
+    fundamentals: { solid: "#047857", soft: "rgba(4,120,87,0.12)" },
+    economy: { solid: "#0f766e", soft: "rgba(15,118,110,0.12)" },
   };
+
+  /** 影响时段色带：高反差，按驱动序号分配（避免相近色叠在一起难辨） */
+  const BAND_PALETTE = [
+    { fill: "rgba(220,38,38,0.32)", border: "#b91c1c", solid: "#dc2626" },
+    { fill: "rgba(37,99,235,0.32)", border: "#1d4ed8", solid: "#2563eb" },
+    { fill: "rgba(234,179,8,0.34)", border: "#a16207", solid: "#ca8a04" },
+    { fill: "rgba(16,185,129,0.32)", border: "#047857", solid: "#10b981" },
+    { fill: "rgba(168,85,247,0.32)", border: "#7e22ce", solid: "#a855f7" },
+  ];
+
+  function bandTone(i) {
+    return BAND_PALETTE[i % BAND_PALETTE.length];
+  }
+
+  function kindTone(kind) {
+    return KIND_COLORS[kind] || KIND_COLORS.economy;
+  }
+
+  function kindTagHtml(kind) {
+    const k = kindLabel(kind);
+    if (!k) return "";
+    return `<span class="rel-tag" data-kind="${escapeHtml(kind || "")}">${escapeHtml(k)}</span>`;
+  }
 
   function factorUniverse(asset) {
     const isCn =
@@ -563,16 +587,19 @@ window.CyclePages.relations = (function () {
       );
     }
 
-    const bands = top.map((f) => {
-      const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
+    const bands = top.map((f, i) => {
+      const tone = bandTone(i);
+      f.bandIndex = i;
       return {
         id: f.id,
         fromIdx: f.fromIdx,
         toIdx: f.toIdx,
         color: tone.fill,
         border: tone.border,
+        solid: tone.solid,
         label: f.name,
         kind: f.kind,
+        bandIndex: i,
       };
     });
 
@@ -643,17 +670,18 @@ window.CyclePages.relations = (function () {
         const trend = f.trend || 0;
         const trendArrow = trend > 0 ? "↗" : trend < 0 ? "↘" : "→";
         const pct = f.pct != null ? f.pct : Math.round((f.weight || 0) * 100);
+        void k;
         if (compact) {
           return `<li class="${up ? "pos" : "neg"}">
             <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
-            <span class="rel-fname">${escapeHtml(f.name)} <span class="rel-tag">【${escapeHtml(k)}】</span></span>
+            <span class="rel-fname">${escapeHtml(f.name)} ${kindTagHtml(f.kind)}</span>
             <span class="rel-pct">${pct}%</span>
           </li>`;
         }
         return `<li class="${up ? "pos" : "neg"}">
           <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
           <div class="rel-fmain">
-            <div class="rel-fname">${escapeHtml(f.name)} <span class="rel-tag">【${escapeHtml(k)}】</span> <strong>${pct}%</strong></div>
+            <div class="rel-fname">${escapeHtml(f.name)} ${kindTagHtml(f.kind)} <strong>${pct}%</strong></div>
             <div class="rel-fmeta"><span class="rel-trend" data-trend="${trend}">${trendArrow} ${escapeHtml(trendLabel(trend))}</span>
             <span class="rel-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(spanLabel(f.from, f.to))}</span></div>
           </div>
@@ -706,11 +734,11 @@ window.CyclePages.relations = (function () {
     function bandLegendHtml(bands) {
       if (!bands || !bands.length) return "";
       return `<div class="rel-band-legend">${bands
-        .map((b) => {
-          const tone = KIND_COLORS[b.kind] || KIND_COLORS.economy;
+        .map((b, i) => {
+          const tone = bandTone(b.bandIndex != null ? b.bandIndex : i);
           return `<span class="rel-band-item"><i style="background:${escapeHtml(
             tone.solid
-          )}"></i>${escapeHtml(kindLabel(b.kind))}</span>`;
+          )}"></i>${escapeHtml(b.label || kindLabel(b.kind))}</span>`;
         })
         .join("")}</div>`;
     }
@@ -720,26 +748,25 @@ window.CyclePages.relations = (function () {
       if (expandedId) {
         const f = factors.find((x) => x.id === expandedId);
         if (f && f.children && f.children.length) {
-          const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
-          return f.children.map((c, i) => ({
-            fromIdx: c.fromIdx,
-            toIdx: c.toIdx,
-            color: hexToRgba(tone.solid, 0.12 + (i % 3) * 0.08),
-            border: tone.border,
-            label: c.label,
-          }));
+          return f.children.map((c, i) => {
+            const tone = bandTone(i);
+            return {
+              fromIdx: c.fromIdx,
+              toIdx: c.toIdx,
+              color: tone.fill,
+              border: tone.border,
+              label: c.label,
+            };
+          });
         }
       }
-      return (current.bands || []).map((b) => Object.assign({}, b));
-    }
-
-    function hexToRgba(hex, a) {
-      const h = String(hex || "").replace("#", "");
-      if (h.length !== 6) return `rgba(61,139,253,${a})`;
-      const r = parseInt(h.slice(0, 2), 16);
-      const g = parseInt(h.slice(2, 4), 16);
-      const b = parseInt(h.slice(4, 6), 16);
-      return `rgba(${r},${g},${b},${a})`;
+      return (current.bands || []).map((b, i) => {
+        const tone = bandTone(b.bandIndex != null ? b.bandIndex : i);
+        return Object.assign({}, b, {
+          color: tone.fill,
+          border: tone.border,
+        });
+      });
     }
 
     function driversHtml() {
@@ -751,19 +778,20 @@ window.CyclePages.relations = (function () {
         .map((f) => {
           const open = expandedId === f.id;
           const up = f.corr >= 0;
-          const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
-          const kids = (f.children || [])
-            .map(
-              (c, i) => `<li>
+          const kids = open
+            ? (f.children || [])
+                .map(
+                  (c, i) => `<li>
               <span class="rel-kid-idx">${i + 1}.</span>
               <span class="rel-kid-lab">${escapeHtml(c.label)}</span>
               <span class="rel-kid-pct">${c.pct}%</span>
               <span class="rel-kid-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
-                spanLabel(c.from, c.to)
-              )}</span>
+                    spanLabel(c.from, c.to)
+                  )}</span>
             </li>`
-            )
-            .join("");
+                )
+                .join("")
+            : "";
           return `<article class="rel-driver${open ? " is-open" : ""} ${
             up ? "is-pos" : "is-neg"
           }" data-driver="${escapeHtml(f.id)}">
@@ -772,9 +800,7 @@ window.CyclePages.relations = (function () {
             )}" aria-expanded="${open ? "true" : "false"}">
               <span class="rel-driver-top">
                 <span class="rel-driver-name">${escapeHtml(f.name)}</span>
-                <span class="rel-tag" style="--tag:${escapeHtml(tone.solid)}">【${escapeHtml(
-                  kindLabel(f.kind)
-                )}】</span>
+                ${kindTagHtml(f.kind)}
                 <span class="rel-pct">${f.pct}%</span>
                 <span class="rel-chev" aria-hidden="true">${open ? "▾" : "▸"}</span>
               </span>
@@ -787,7 +813,11 @@ window.CyclePages.relations = (function () {
                 )}</span>
               </span>
             </button>
-            <ol class="rel-kids" ${open ? "" : "hidden"}>${kids}</ol>
+            ${
+              open
+                ? `<ol class="rel-kids">${kids}</ol>`
+                : `<ol class="rel-kids is-collapsed" hidden></ol>`
+            }
           </article>`;
         })
         .join("")}</div>`;
@@ -825,9 +855,9 @@ window.CyclePages.relations = (function () {
           points: current.series,
         },
       ].concat(
-        (current.factors || []).slice(0, 3).map((f) => ({
+        (current.factors || []).slice(0, 3).map((f, i) => ({
           label: f.name,
-          color: (KIND_COLORS[f.kind] || KIND_COLORS.economy).solid,
+          color: bandTone(f.bandIndex != null ? f.bandIndex : i).solid,
           points: f.series,
         }))
       );
@@ -849,7 +879,9 @@ window.CyclePages.relations = (function () {
       const box = document.getElementById("relDetailFactors");
       if (!box) return;
       box.querySelectorAll("[data-toggle]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
           const id = btn.getAttribute("data-toggle");
           expandedId = expandedId === id ? null : id;
           refreshDriversAndChart();
@@ -877,9 +909,9 @@ window.CyclePages.relations = (function () {
           points: current.series,
         },
       ].concat(
-        (current.factors || []).slice(0, 3).map((f) => ({
+        (current.factors || []).slice(0, 3).map((f, i) => ({
           label: f.name,
-          color: (KIND_COLORS[f.kind] || KIND_COLORS.economy).solid,
+          color: bandTone(f.bandIndex != null ? f.bandIndex : i).solid,
           points: f.series,
         }))
       );

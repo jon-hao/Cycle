@@ -2605,9 +2605,55 @@ form.login-card[hidden] {
 }
 
 .rel-tag {
-  color: var(--tag, var(--muted));
-  font-weight: 650;
-  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  background: rgba(15, 110, 86, 0.1);
+  color: #0f6e56;
+}
+
+.rel-tag[data-kind="sentiment"] {
+  background: rgba(194, 65, 12, 0.12);
+  border-color: rgba(194, 65, 12, 0.22);
+  color: #c2410c;
+}
+
+.rel-tag[data-kind="geo"] {
+  background: rgba(161, 98, 7, 0.12);
+  border-color: rgba(161, 98, 7, 0.22);
+  color: #a16207;
+}
+
+.rel-tag[data-kind="fx"] {
+  background: rgba(29, 78, 216, 0.12);
+  border-color: rgba(29, 78, 216, 0.22);
+  color: #1d4ed8;
+}
+
+.rel-tag[data-kind="rates"] {
+  background: rgba(126, 34, 206, 0.12);
+  border-color: rgba(126, 34, 206, 0.22);
+  color: #7e22ce;
+}
+
+.rel-tag[data-kind="fundamentals"] {
+  background: rgba(4, 120, 87, 0.12);
+  border-color: rgba(4, 120, 87, 0.22);
+  color: #047857;
+}
+
+.rel-tag[data-kind="economy"] {
+  background: rgba(15, 118, 110, 0.12);
+  border-color: rgba(15, 118, 110, 0.22);
+  color: #0f766e;
 }
 
 .rel-kind {
@@ -2772,6 +2818,14 @@ form.login-card[hidden] {
   gap: 8px;
   border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   padding-top: 10px;
+}
+
+.rel-kids[hidden],
+.rel-kids.is-collapsed {
+  display: none !important;
+  padding: 0;
+  border: 0;
+  margin: 0;
 }
 
 .rel-kids li {
