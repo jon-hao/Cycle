@@ -2,29 +2,42 @@ window.CyclePages = window.CyclePages || {};
 
 window.CyclePages.relations = (function () {
   const PIN_KEY = "cycle-relations-pins";
-  /** 可量化代理：政策/情绪/利率/风险偏好/商品；地缘政治靠检索叙事补全 */
+  /**
+   * 可量化代理，kind 标签：
+   * sentiment 情绪 / geo 地缘政治 / fx 汇率 / rates 利率
+   * fundamentals 基本面 / economy 经济环境
+   */
   const FACTOR_DEFS = [
     { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
     { id: "tyx", symbol: "^TYX", nameZh: "美债30年收益率", nameEn: "US 30Y Yield", kind: "rates" },
-    { id: "irx", symbol: "^IRX", nameZh: "美债3月收益率", nameEn: "US 3M Yield", kind: "policy" },
+    { id: "irx", symbol: "^IRX", nameZh: "美债3月收益率", nameEn: "US 3M Yield", kind: "economy" },
     { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
     { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
     { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
     { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
-    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "growth" },
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals" },
     { id: "zb", symbol: "ZB=F", nameZh: "美债期货", nameEn: "US Bond Futures", kind: "rates" },
   ];
 
   const FACTOR_DEFS_CN = [
-    { id: "sse", symbol: "000001.SS", nameZh: "上证指数", nameEn: "SSE Composite", kind: "equity" },
-    { id: "hsi", symbol: "^HSI", nameZh: "恒生指数", nameEn: "Hang Seng", kind: "equity" },
+    { id: "sse", symbol: "000001.SS", nameZh: "上证指数", nameEn: "SSE Composite", kind: "fundamentals" },
+    { id: "hsi", symbol: "^HSI", nameZh: "恒生指数", nameEn: "Hang Seng", kind: "fundamentals" },
     { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
     { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
     { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
     { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
     { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
-    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "growth" },
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals" },
   ];
+
+  const KIND_COLORS = {
+    sentiment: { fill: "rgba(228,87,46,0.16)", border: "rgba(228,87,46,0.55)", solid: "#e4572e" },
+    geo: { fill: "rgba(176,137,0,0.16)", border: "rgba(176,137,0,0.55)", solid: "#b08900" },
+    fx: { fill: "rgba(61,139,253,0.16)", border: "rgba(61,139,253,0.55)", solid: "#3d8bfd" },
+    rates: { fill: "rgba(124,92,191,0.16)", border: "rgba(124,92,191,0.55)", solid: "#7c5cbf" },
+    fundamentals: { fill: "rgba(15,110,86,0.16)", border: "rgba(15,110,86,0.55)", solid: "#0f6e56" },
+    economy: { fill: "rgba(42,157,143,0.16)", border: "rgba(42,157,143,0.55)", solid: "#2a9d8f" },
+  };
 
   function factorUniverse(asset) {
     const isCn =
@@ -134,13 +147,222 @@ window.CyclePages.relations = (function () {
     const map = new Map(b.map((p) => [p.d, p.v]));
     const xa = [];
     const xb = [];
+    const dates = [];
     a.forEach((p) => {
       if (map.has(p.d)) {
         xa.push(p.v);
         xb.push(map.get(p.d));
+        dates.push(p.d);
       }
     });
-    return { xa, xb };
+    return { xa, xb, dates };
+  }
+
+  function fmtDotDate(d) {
+    const s = String(d || "");
+    const m = s.match(/^(\d{4})[-./]?(\d{2})[-./]?(\d{2})?/);
+    if (!m) return s.slice(0, 10).replace(/-/g, ".") || "—";
+    return m[3] ? `${m[1]}.${m[2]}.${m[3]}` : `${m[1]}.${m[2]}.01`;
+  }
+
+  function dateToSeriesIdx(series, date) {
+    if (!series || !series.length || !date) return 0;
+    const target = String(date).slice(0, 10);
+    let best = 0;
+    for (let i = 0; i < series.length; i++) {
+      const d = String(series[i].d || "").slice(0, 10);
+      if (d <= target) best = i;
+      if (d >= target) return i;
+    }
+    return best;
+  }
+
+  function avgAbs(arr) {
+    if (!arr || !arr.length) return 0;
+    return arr.reduce((s, x) => s + Math.abs(x), 0) / arr.length;
+  }
+
+  function rollingCorrSeries(assetRet, factorRet, win) {
+    const { xa, xb, dates } = alignByDate(assetRet, factorRet);
+    const out = [];
+    if (xa.length < win + 2) return out;
+    for (let i = win; i < xa.length; i++) {
+      const c = pearson(xa.slice(i - win, i), xb.slice(i - win, i));
+      if (c == null) continue;
+      out.push({
+        d: dates[i],
+        corr: c,
+        abs: Math.abs(c),
+        alignIdx: i,
+      });
+    }
+    return out;
+  }
+
+  function influenceFromRoll(roll) {
+    if (!roll || !roll.length) {
+      return { from: null, to: null, trend: 0, fromIdxAlign: 0, toIdxAlign: 0 };
+    }
+    const absVals = roll.map((r) => r.abs);
+    const thr = Math.max(0.18, absVals.reduce((s, v) => s + v, 0) / absVals.length * 0.75);
+    let start = 0;
+    for (let i = 0; i < roll.length; i++) {
+      if (roll[i].abs >= thr) {
+        start = i;
+        break;
+      }
+      if (i === roll.length - 1) start = Math.max(0, roll.length - Math.min(20, roll.length));
+    }
+    // 从末尾回看：找最近一段持续高于阈值的起点
+    let runStart = roll.length - 1;
+    for (let i = roll.length - 1; i >= 0; i--) {
+      if (roll[i].abs < thr * 0.85) {
+        runStart = Math.min(roll.length - 1, i + 1);
+        break;
+      }
+      if (i === 0) runStart = 0;
+    }
+    start = Math.min(start, runStart);
+    const slice = roll.slice(start);
+    const mid = Math.max(2, Math.floor(slice.length / 2));
+    const early = avgAbs(slice.slice(0, mid).map((r) => r.corr));
+    const late = avgAbs(slice.slice(mid).map((r) => r.corr));
+    let trend = 0;
+    if (late - early > 0.04) trend = 1;
+    else if (early - late > 0.04) trend = -1;
+    return {
+      from: slice[0] ? slice[0].d : roll[0].d,
+      to: null, // 至今
+      trend,
+      fromIdxAlign: slice[0] ? slice[0].alignIdx : roll[0].alignIdx,
+      toIdxAlign: roll[roll.length - 1].alignIdx,
+    };
+  }
+
+  function childLabel(kind, corr, segCorr, assetDelta, factorDelta) {
+    const lang = window.CycleState.lang;
+    const en = lang === "en";
+    const upF = factorDelta > 0;
+    const upA = assetDelta > 0;
+    if (kind === "rates") {
+      if (upF)
+        return en ? "Fed/path leaning tighter" : "美联储利率路径偏向加息";
+      return en ? "Easing/path leaning lower" : "利率路径偏向降息/宽松";
+    }
+    if (kind === "sentiment") {
+      if (upF) return en ? "Risk-off / fear rising" : "风险偏好收缩（恐慌升温）";
+      return en ? "Risk appetite recovering" : "风险偏好修复（波动回落）";
+    }
+    if (kind === "geo") {
+      if (upF) return en ? "Geo/commodity supply shock" : "地缘/商品供给冲击";
+      return en ? "Geo premium fading" : "地缘溢价回落";
+    }
+    if (kind === "fx") {
+      if (upF) return en ? "USD strength / FX drain" : "美元走强/汇率抽水";
+      return en ? "USD soft / FX relief" : "美元走弱/汇率放松";
+    }
+    if (kind === "fundamentals") {
+      if (upA && upF) return en ? "Growth/earnings transmission" : "增长与盈利传导";
+      if (upA) return en ? "AI/earnings re-rating path" : "AI变现/盈利重估路径";
+      return en ? "Fundamentals digesting" : "基本面消化期";
+    }
+    if (kind === "economy") {
+      if (upF) return en ? "Policy/data running hot" : "政策与数据偏热";
+      return en ? "Growth soft patch" : "增长与政策偏冷";
+    }
+    return en
+      ? segCorr >= 0
+        ? "Positive co-move window"
+        : "Inverse co-move window"
+      : segCorr >= 0
+        ? "同向联动窗口"
+        : "反向联动窗口";
+  }
+
+  function buildChildren(factor, assetRet, factorRet, roll, parentPct) {
+    const { dates } = alignByDate(assetRet, factorRet);
+    if (!roll.length || !dates.length) {
+      return [
+        {
+          label: childLabel(factor.kind, factor.corr, factor.corr, 0, 0),
+          pct: parentPct,
+          from: factor.from,
+          to: null,
+          fromIdx: factor.fromIdx,
+          toIdx: factor.toIdx,
+        },
+      ];
+    }
+    const thr = Math.max(0.2, avgAbs(roll.map((r) => r.corr)) * 0.7);
+    const segs = [];
+    let cur = null;
+    roll.forEach((r) => {
+      if (r.abs >= thr) {
+        if (!cur) cur = { start: r, end: r, sum: r.abs, n: 1, corrSum: r.corr };
+        else {
+          cur.end = r;
+          cur.sum += r.abs;
+          cur.corrSum += r.corr;
+          cur.n += 1;
+        }
+      } else if (cur) {
+        segs.push(cur);
+        cur = null;
+      }
+    });
+    if (cur) segs.push(cur);
+    const use = (segs.length ? segs : [{ start: roll[0], end: roll[roll.length - 1], sum: avgAbs(roll.map((r) => r.corr)) * roll.length, n: roll.length, corrSum: roll.reduce((s, r) => s + r.corr, 0) }])
+      .sort((a, b) => b.sum - a.sum)
+      .slice(0, 4);
+    const sumW = use.reduce((s, g) => s + g.sum, 0) || 1;
+    const raw = use.map((g) => {
+      const a0 = Math.max(0, g.start.alignIdx - 1);
+      const a1 = g.end.alignIdx;
+      const assetDelta =
+        a1 > a0 && assetRet[a0] && assetRet[a1]
+          ? assetRet[a1].v - assetRet[a0].v
+          : 0;
+      const factorDelta =
+        a1 > a0 && factorRet[a0] && factorRet[a1]
+          ? factorRet[a1].v - factorRet[a0].v
+          : 0;
+      const avgC = g.corrSum / Math.max(1, g.n);
+      return {
+        label: childLabel(factor.kind, factor.corr, avgC, assetDelta, factorDelta),
+        w: g.sum / sumW,
+        from: g.start.d,
+        to: g.end.d === roll[roll.length - 1].d ? null : g.end.d,
+        fromAlign: g.start.alignIdx,
+        toAlign: g.end.alignIdx,
+      };
+    });
+    // 百分比整数且加总 = parentPct
+    let pcts = raw.map((r) => Math.max(1, Math.round(r.w * parentPct)));
+    let diff = parentPct - pcts.reduce((s, n) => s + n, 0);
+    let i = 0;
+    while (diff !== 0 && pcts.length) {
+      const idx = i % pcts.length;
+      if (diff > 0) {
+        pcts[idx] += 1;
+        diff -= 1;
+      } else if (pcts[idx] > 1) {
+        pcts[idx] -= 1;
+        diff += 1;
+      } else {
+        i += 1;
+        if (i > pcts.length * 8) break;
+        continue;
+      }
+      i += 1;
+    }
+    return raw.map((r, idx) => ({
+      label: r.label,
+      pct: pcts[idx],
+      from: r.from,
+      to: r.to,
+      fromAlign: r.fromAlign,
+      toAlign: r.toAlign,
+    }));
   }
 
   function pearson(xa, xb) {
@@ -246,22 +468,7 @@ window.CyclePages.relations = (function () {
     }
     if (top && top.length) {
       const lead = top[0];
-      const kindHint =
-        lead.kind === "rates" || lead.kind === "policy"
-          ? lang === "en"
-            ? "rates/policy"
-            : "利率/政策"
-          : lead.kind === "sentiment"
-            ? lang === "en"
-              ? "risk sentiment"
-              : "风险情绪"
-            : lead.kind === "geo"
-              ? lang === "en"
-                ? "geo/commodity"
-                : "地缘/商品"
-              : lang === "en"
-                ? "macro proxy"
-                : "宏观代理";
+      const kindHint = kindLabel(lead.kind) || (lang === "en" ? "macro" : "宏观");
       return lang === "en"
         ? `Strongest measurable link: ${lead.name} (${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%, ${kindHint}). Geopolitics/policy need live search — enable AI model for fuller narrative. Correlation ≠ causation.`
         : `可量化关联最强：${lead.name}（${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%，偏${kindHint}）。地缘/政策叙事需联网+模型补全。相关≠因果。`;
@@ -273,11 +480,12 @@ window.CyclePages.relations = (function () {
     const period = asset.period || "1y";
     const main = await history(asset.symbol, period);
     if (!main || !main.series || main.series.length < 10) {
-      return { asset, series: [], factors: [], markers: [], note: null };
+      return { asset, series: [], factors: [], markers: [], bands: [], note: null };
     }
     const assetRet = returns(main.series);
     const factors = [];
     const factorSeries = [];
+    const win = Math.min(60, Math.max(20, Math.floor(assetRet.length / 5)));
     for (const f of pickFactors(asset)) {
       try {
         const h = await history(f.symbol, period);
@@ -286,6 +494,8 @@ window.CyclePages.relations = (function () {
         const { xa, xb } = alignByDate(assetRet, fr);
         const corr = pearson(xa, xb);
         if (corr == null) continue;
+        const roll = rollingCorrSeries(assetRet, fr, win);
+        const meta = influenceFromRoll(roll);
         factors.push({
           id: f.id,
           symbol: f.symbol,
@@ -293,22 +503,78 @@ window.CyclePages.relations = (function () {
           name: factorName(f),
           corr,
           series: h.series,
+          ret: fr,
+          roll,
+          from: meta.from,
+          to: meta.to,
+          trend: meta.trend,
+          fromAlign: meta.fromIdxAlign,
+          toAlign: meta.toIdxAlign,
         });
         factorSeries.push({ id: f.id, name: factorName(f), series: h.series, corr });
       } catch (_) {}
     }
     factors.sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr));
-    const top = factors.slice(0, 4);
+    const top = factors.slice(0, 5);
     const absSum = top.reduce((s, f) => s + Math.abs(f.corr), 0) || 1;
-    top.forEach((f) => {
-      f.weight = Math.abs(f.corr) / absSum;
+    // 整数权重加总 100
+    const rawW = top.map((f) => Math.abs(f.corr) / absSum);
+    let pcts = rawW.map((w) => Math.max(1, Math.round(w * 100)));
+    let diff = 100 - pcts.reduce((s, n) => s + n, 0);
+    let pi = 0;
+    while (diff !== 0 && pcts.length) {
+      const idx = pi % pcts.length;
+      if (diff > 0) {
+        pcts[idx] += 1;
+        diff -= 1;
+      } else if (pcts[idx] > 1) {
+        pcts[idx] -= 1;
+        diff += 1;
+      }
+      pi += 1;
+      if (pi > pcts.length * 20) break;
+    }
+    top.forEach((f, i) => {
+      f.weight = pcts[i] / 100;
+      f.pct = pcts[i];
+      f.fromIdx = dateToSeriesIdx(main.series, f.from);
+      f.toIdx = main.series.length - 1;
+      f.children = buildChildren(f, assetRet, f.ret, f.roll, f.pct).map((c) =>
+        Object.assign({}, c, {
+          fromIdx: dateToSeriesIdx(main.series, c.from),
+          toIdx: c.to
+            ? dateToSeriesIdx(main.series, c.to)
+            : main.series.length - 1,
+        })
+      );
+      // 校正子项 toIdx
+      const childSum = f.children.reduce((s, c) => s + c.pct, 0);
+      if (childSum !== f.pct && f.children.length) {
+        f.children[0].pct += f.pct - childSum;
+      }
     });
 
     let markers = [];
     if (top[0]) {
-      const fr = returns(top[0].series);
-      markers = rollingCorrFlipMarkers(assetRet, fr, Math.min(60, Math.floor(assetRet.length / 4)));
+      markers = rollingCorrFlipMarkers(
+        assetRet,
+        top[0].ret,
+        win
+      );
     }
+
+    const bands = top.map((f) => {
+      const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
+      return {
+        id: f.id,
+        fromIdx: f.fromIdx,
+        toIdx: f.toIdx,
+        color: tone.fill,
+        border: tone.border,
+        label: f.name,
+        kind: f.kind,
+      };
+    });
 
     const note = await qualitativeNote(asset, top, period);
 
@@ -318,6 +584,7 @@ window.CyclePages.relations = (function () {
       factors: top,
       factorSeries,
       markers,
+      bands,
       note,
       name: main.name || assetName(asset),
     };
@@ -328,40 +595,68 @@ window.CyclePages.relations = (function () {
     const map =
       lang === "en"
         ? {
-            rates: "rates",
-            policy: "policy",
-            sentiment: "sentiment",
-            geo: "geo",
+            rates: "Rates",
+            economy: "Economy",
+            sentiment: "Sentiment",
+            geo: "Geopolitics",
             fx: "FX",
-            growth: "growth",
-            equity: "equity",
+            fundamentals: "Fundamentals",
           }
         : {
             rates: "利率",
-            policy: "政策",
+            economy: "经济环境",
             sentiment: "情绪",
-            geo: "地缘",
+            geo: "地缘政治",
             fx: "汇率",
-            growth: "增长",
-            equity: "股市",
+            fundamentals: "基本面",
           };
-    return map[kind] || "";
+    return map[kind] || kind || "";
   }
 
-  function factorChips(factors) {
+  function trendLabel(trend) {
+    const lang = window.CycleState.lang;
+    if (trend > 0) {
+      return lang === "en" ? "influence rising" : "影响趋向增加";
+    }
+    if (trend < 0) {
+      return lang === "en" ? "influence easing" : "影响趋向降低";
+    }
+    return lang === "en" ? "influence steady" : "影响趋向平稳";
+  }
+
+  function spanLabel(from, to) {
+    const lang = window.CycleState.lang;
+    const a = fmtDotDate(from);
+    const b = to ? fmtDotDate(to) : lang === "en" ? "now" : "至今";
+    return lang === "en" ? `${a} – ${b}` : `${a} - ${b}`;
+  }
+
+  function factorChips(factors, opts) {
     if (!factors || !factors.length) {
       return `<div class="rel-factors muted tiny">${window.t("missing")}</div>`;
     }
-    return `<ul class="rel-factors">${factors
+    const compact = !!(opts && opts.compact);
+    return `<ul class="rel-factors${compact ? " is-compact" : ""}">${factors
       .map((f) => {
         const up = f.corr >= 0;
         const k = kindLabel(f.kind);
+        const trend = f.trend || 0;
+        const trendArrow = trend > 0 ? "↗" : trend < 0 ? "↘" : "→";
+        const pct = f.pct != null ? f.pct : Math.round((f.weight || 0) * 100);
+        if (compact) {
+          return `<li class="${up ? "pos" : "neg"}">
+            <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
+            <span class="rel-fname">${escapeHtml(f.name)} <span class="rel-tag">【${escapeHtml(k)}】</span></span>
+            <span class="rel-pct">${pct}%</span>
+          </li>`;
+        }
         return `<li class="${up ? "pos" : "neg"}">
           <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
-          <span class="rel-fname">${escapeHtml(f.name)}${
-          k ? `<span class="rel-kind"> · ${escapeHtml(k)}</span>` : ""
-        }</span>
-          <span class="rel-pct">${(f.weight * 100).toFixed(0)}%</span>
+          <div class="rel-fmain">
+            <div class="rel-fname">${escapeHtml(f.name)} <span class="rel-tag">【${escapeHtml(k)}】</span> <strong>${pct}%</strong></div>
+            <div class="rel-fmeta"><span class="rel-trend" data-trend="${trend}">${trendArrow} ${escapeHtml(trendLabel(trend))}</span>
+            <span class="rel-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(spanLabel(f.from, f.to))}</span></div>
+          </div>
         </li>`;
       })
       .join("")}</ul>`;
@@ -387,6 +682,7 @@ window.CyclePages.relations = (function () {
     let chartCtl = null;
     let periodBusy = false;
     let periodCtl = null;
+    let expandedId = null;
 
     function periodOptions() {
       return [
@@ -407,9 +703,100 @@ window.CyclePages.relations = (function () {
         .join("")}</div>`;
     }
 
+    function bandLegendHtml(bands) {
+      if (!bands || !bands.length) return "";
+      return `<div class="rel-band-legend">${bands
+        .map((b) => {
+          const tone = KIND_COLORS[b.kind] || KIND_COLORS.economy;
+          return `<span class="rel-band-item"><i style="background:${escapeHtml(
+            tone.solid
+          )}"></i>${escapeHtml(kindLabel(b.kind))}</span>`;
+        })
+        .join("")}</div>`;
+    }
+
+    function activeBands() {
+      const factors = current.factors || [];
+      if (expandedId) {
+        const f = factors.find((x) => x.id === expandedId);
+        if (f && f.children && f.children.length) {
+          const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
+          return f.children.map((c, i) => ({
+            fromIdx: c.fromIdx,
+            toIdx: c.toIdx,
+            color: hexToRgba(tone.solid, 0.12 + (i % 3) * 0.08),
+            border: tone.border,
+            label: c.label,
+          }));
+        }
+      }
+      return (current.bands || []).map((b) => Object.assign({}, b));
+    }
+
+    function hexToRgba(hex, a) {
+      const h = String(hex || "").replace("#", "");
+      if (h.length !== 6) return `rgba(61,139,253,${a})`;
+      const r = parseInt(h.slice(0, 2), 16);
+      const g = parseInt(h.slice(2, 4), 16);
+      const b = parseInt(h.slice(4, 6), 16);
+      return `rgba(${r},${g},${b},${a})`;
+    }
+
+    function driversHtml() {
+      const factors = current.factors || [];
+      if (!factors.length) {
+        return `<div class="muted tiny">${window.t("missing")}</div>`;
+      }
+      return `<div class="rel-drivers">${factors
+        .map((f) => {
+          const open = expandedId === f.id;
+          const up = f.corr >= 0;
+          const tone = KIND_COLORS[f.kind] || KIND_COLORS.economy;
+          const kids = (f.children || [])
+            .map(
+              (c, i) => `<li>
+              <span class="rel-kid-idx">${i + 1}.</span>
+              <span class="rel-kid-lab">${escapeHtml(c.label)}</span>
+              <span class="rel-kid-pct">${c.pct}%</span>
+              <span class="rel-kid-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
+                spanLabel(c.from, c.to)
+              )}</span>
+            </li>`
+            )
+            .join("");
+          return `<article class="rel-driver${open ? " is-open" : ""} ${
+            up ? "is-pos" : "is-neg"
+          }" data-driver="${escapeHtml(f.id)}">
+            <button type="button" class="rel-driver-toggle" data-toggle="${escapeHtml(
+              f.id
+            )}" aria-expanded="${open ? "true" : "false"}">
+              <span class="rel-driver-top">
+                <span class="rel-driver-name">${escapeHtml(f.name)}</span>
+                <span class="rel-tag" style="--tag:${escapeHtml(tone.solid)}">【${escapeHtml(
+                  kindLabel(f.kind)
+                )}】</span>
+                <span class="rel-pct">${f.pct}%</span>
+                <span class="rel-chev" aria-hidden="true">${open ? "▾" : "▸"}</span>
+              </span>
+              <span class="rel-driver-sub">
+                <span class="rel-trend" data-trend="${f.trend || 0}">${
+                  (f.trend || 0) > 0 ? "↗" : (f.trend || 0) < 0 ? "↘" : "→"
+                } ${escapeHtml(trendLabel(f.trend || 0))}</span>
+                <span class="rel-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
+                  spanLabel(f.from, f.to)
+                )}</span>
+              </span>
+            </button>
+            <ol class="rel-kids" ${open ? "" : "hidden"}>${kids}</ol>
+          </article>`;
+        })
+        .join("")}</div>`;
+    }
+
     async function applyPeriod(next) {
       if (!next || next === period || periodBusy) return;
       periodBusy = true;
+      expandedId = null;
       if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(true);
       period = next;
       asset.period = period;
@@ -430,6 +817,58 @@ window.CyclePages.relations = (function () {
       }
     }
 
+    function paintChart() {
+      const seriesList = [
+        {
+          label: assetName(asset),
+          color: "#0f6e56",
+          points: current.series,
+        },
+      ].concat(
+        (current.factors || []).slice(0, 3).map((f) => ({
+          label: f.name,
+          color: (KIND_COLORS[f.kind] || KIND_COLORS.economy).solid,
+          points: f.series,
+        }))
+      );
+      const canvas = document.getElementById("relDetailChart");
+      if (!canvas) return;
+      if (chartCtl && chartCtl.destroy) chartCtl.destroy();
+      chartCtl = window.CycleCharts.multiLineChart(canvas, seriesList, {
+        normalize: true,
+        markers: current.markers || [],
+        bands: activeBands(),
+        xTicks: 6,
+        legend: false,
+        interactive: true,
+        padT: 28,
+      });
+    }
+
+    function wireDriverToggles() {
+      const box = document.getElementById("relDetailFactors");
+      if (!box) return;
+      box.querySelectorAll("[data-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-toggle");
+          expandedId = expandedId === id ? null : id;
+          refreshDriversAndChart();
+        });
+      });
+    }
+
+    function refreshDriversAndChart() {
+      const box = document.getElementById("relDetailFactors");
+      if (box) {
+        box.innerHTML = `
+          <h3 class="card-label">${window.t("relationsFactors")}</h3>
+          <p class="tiny muted rel-expand-hint">${window.t("relationsExpandHint")}</p>
+          ${driversHtml()}`;
+        wireDriverToggles();
+      }
+      paintChart();
+    }
+
     function paintModal() {
       const seriesList = [
         {
@@ -438,9 +877,9 @@ window.CyclePages.relations = (function () {
           points: current.series,
         },
       ].concat(
-        (current.factors || []).slice(0, 3).map((f, i) => ({
+        (current.factors || []).slice(0, 3).map((f) => ({
           label: f.name,
-          color: ["#3d8bfd", "#e4572e", "#b08900"][i],
+          color: (KIND_COLORS[f.kind] || KIND_COLORS.economy).solid,
           points: f.series,
         }))
       );
@@ -455,34 +894,35 @@ window.CyclePages.relations = (function () {
           <div class="sq-select rel-period-select" id="relPeriodSelect" data-value="${period}"></div>
         </div>
         ${legendHtml(seriesList)}
-        <canvas class="chart rel-detail-chart" id="relDetailChart" height="260"></canvas>
-        <div class="rel-detail-factors">
+        ${bandLegendHtml(current.bands)}
+        <canvas class="chart rel-detail-chart" id="relDetailChart" height="320"></canvas>
+        <div class="rel-detail-factors" id="relDetailFactors">
           <h3 class="card-label">${window.t("relationsFactors")}</h3>
-          ${factorChips(current.factors)}
+          <p class="tiny muted rel-expand-hint">${window.t("relationsExpandHint")}</p>
+          ${driversHtml()}
         </div>
         <p class="rel-ai-note card-content">${escapeHtml(current.note || "")}</p>
         <p class="tiny muted">${window.t("relationsAiNote")}</p>
       `);
 
+      const sheet = document.getElementById("sheet");
+      if (sheet) sheet.classList.add("rel-sheet");
+
       const periodEl = document.getElementById("relPeriodSelect");
       if (periodEl && window.CycleSelect) {
-        periodCtl = window.CycleSelect.mount(periodEl, periodOptions(), period, (v) => {
-          applyPeriod(v);
-        });
+        periodCtl = window.CycleSelect.mount(
+          periodEl,
+          periodOptions(),
+          period,
+          (v) => applyPeriod(v)
+        );
         if (periodBusy && periodCtl.setDisabled) periodCtl.setDisabled(true);
       }
 
+      wireDriverToggles();
+
       requestAnimationFrame(() => {
-        const canvas = document.getElementById("relDetailChart");
-        if (chartCtl && chartCtl.destroy) chartCtl.destroy();
-        chartCtl = window.CycleCharts.multiLineChart(canvas, seriesList, {
-          normalize: true,
-          markers: current.markers || [],
-          xTicks: 6,
-          legend: false,
-          interactive: true,
-          padT: 28,
-        });
+        paintChart();
         periodBusy = false;
         if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(false);
       });
@@ -682,10 +1122,16 @@ window.CyclePages.relations = (function () {
     });
   }
 
+  function clearHistoryCache() {
+    cache.clear();
+  }
+
   async function render(root, opts) {
     const seq = ++renderSeq;
     const soft = opts && opts.soft;
+    const force = opts && opts.force;
     void soft;
+    if (force) clearHistoryCache();
     let pins = [];
 
     root.innerHTML = `
@@ -770,7 +1216,7 @@ window.CyclePages.relations = (function () {
         const canvas = card.querySelector(".rel-mini-chart");
         paintMiniChart(canvas, analysis.series);
         const box = card.querySelector(".rel-card-factors");
-        if (box) box.innerHTML = factorChips(analysis.factors);
+        if (box) box.innerHTML = factorChips(analysis.factors, { compact: false });
 
         const removeBtn = card.querySelector("[data-remove]");
         if (removeBtn) {
@@ -861,5 +1307,5 @@ window.CyclePages.relations = (function () {
     await paintCards();
   }
 
-  return { render };
+  return { render, clearHistoryCache };
 })();

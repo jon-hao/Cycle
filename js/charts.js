@@ -768,6 +768,7 @@ window.CycleCharts = (function () {
         xTicks: 5,
         normalize: true,
         markers: [],
+        bands: [],
         legend: false,
         interactive: true,
       },
@@ -833,6 +834,23 @@ window.CycleCharts = (function () {
       }
 
       const n = mainLen;
+      const xAtIdx = (idx) =>
+        padL + (iw * Math.max(0, Math.min(n - 1, idx))) / Math.max(1, n - 1);
+
+      (o.bands || []).forEach((b) => {
+        if (!b || b.fromIdx == null || b.toIdx == null) return;
+        const x0 = xAtIdx(Math.min(b.fromIdx, b.toIdx));
+        const x1 = xAtIdx(Math.max(b.fromIdx, b.toIdx));
+        if (x1 - x0 < 1) return;
+        ctx.fillStyle = b.color || "rgba(61,139,253,0.14)";
+        ctx.fillRect(x0, padT, x1 - x0, ih);
+        if (b.border) {
+          ctx.strokeStyle = b.border;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x0 + 0.5, padT + 0.5, Math.max(1, x1 - x0 - 1), ih - 1);
+        }
+      });
+
       prepared.forEach((s) => {
         const pts = s.points;
         ctx.beginPath();

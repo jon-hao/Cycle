@@ -2556,15 +2556,21 @@ form.login-card[hidden] {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
 .rel-factors li {
   display: grid;
-  grid-template-columns: 16px 1fr auto;
+  grid-template-columns: 16px 1fr;
   gap: 6px;
+  align-items: start;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.rel-factors.is-compact li {
+  grid-template-columns: 16px 1fr auto;
   align-items: center;
-  font-size: 0.8rem;
 }
 
 .rel-factors .pos {
@@ -2577,13 +2583,31 @@ form.login-card[hidden] {
 
 .rel-arrow {
   font-size: 0.7rem;
+  margin-top: 2px;
 }
 
 .rel-fname {
   color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.rel-fmain {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.rel-fmeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.rel-tag {
+  color: var(--tag, var(--muted));
+  font-weight: 650;
+  letter-spacing: 0.01em;
 }
 
 .rel-kind {
@@ -2594,6 +2618,18 @@ form.login-card[hidden] {
 .rel-pct {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.rel-trend[data-trend="1"] {
+  color: #1f8a5b;
+}
+
+.rel-trend[data-trend="-1"] {
+  color: #c44;
+}
+
+.rel-span {
+  color: var(--muted);
 }
 
 .rel-period-row {
@@ -2637,15 +2673,178 @@ form.login-card[hidden] {
 
 .rel-detail-chart {
   width: 100%;
-  height: 260px;
+  height: min(42vh, 360px);
+  min-height: 220px;
   display: block;
 }
 
 .rel-detail-factors {
-  margin-top: 12px;
+  margin-top: 14px;
+}
+
+.rel-expand-hint {
+  margin: 4px 0 10px;
+}
+
+.rel-band-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 8px;
+}
+
+.rel-band-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.rel-band-item i {
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  opacity: 0.85;
+}
+
+.rel-drivers {
+  display: grid;
+  gap: 10px;
+}
+
+.rel-driver {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 88%, var(--bg) 12%);
+  overflow: hidden;
+}
+
+.rel-driver.is-open {
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
+  box-shadow: 0 8px 24px rgba(21, 32, 51, 0.06);
+}
+
+.rel-driver-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 12px 14px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  display: grid;
+  gap: 6px;
+}
+
+.rel-driver-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.rel-driver-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rel-driver-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.rel-chev {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.rel-kids {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 12px;
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  padding-top: 10px;
+}
+
+.rel-kids li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  grid-template-areas:
+    "idx lab pct"
+    "idx span span";
+  gap: 2px 8px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.rel-kid-idx {
+  grid-area: idx;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rel-kid-lab {
+  grid-area: lab;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rel-kid-pct {
+  grid-area: pct;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+}
+
+.rel-kid-span {
+  grid-area: span;
+  color: var(--muted);
+  font-size: 0.72rem;
 }
 
 .rel-ai-note {
-  margin-top: 10px;
+  margin-top: 12px;
   line-height: 1.45;
+}
+
+/* 关系详情弹窗：加宽加高，窄屏近全屏 */
+.sheet.rel-sheet {
+  width: min(1080px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(92vh, 960px);
+  padding: 18px 18px 20px;
+  border-radius: 16px;
+}
+
+@media (max-width: 720px) {
+  .modal:has(.rel-sheet) {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .sheet.rel-sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding: 14px 14px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .rel-detail-chart {
+    height: 34vh;
+    min-height: 180px;
+  }
+
+  .rel-kids li {
+    grid-template-columns: 1.25rem 1fr auto;
+  }
 }
