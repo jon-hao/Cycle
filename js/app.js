@@ -221,7 +221,7 @@ window.CycleSelect = (function () {
   let loginLangCtl = null;
   let autoTimer = null;
   let appReady = false;
-  // 单用户：5 分钟足够追金十；宽屏 force 刷新约 8–15 次 HApi/轮，约 3.5 万次/月量级，远低于 90 万 soft quota
+  // 自动刷新：每 5 分钟；宽屏 force 刷三栏，窄屏 force 刷当前页
   const AUTO_MS = 5 * 60 * 1000;
 
   function langOptions() {
