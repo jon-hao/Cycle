@@ -666,11 +666,9 @@ window.CyclePages.relations = (function () {
     return `<ul class="rel-factors${compact ? " is-compact" : ""}">${factors
       .map((f) => {
         const up = f.corr >= 0;
-        const k = kindLabel(f.kind);
         const trend = f.trend || 0;
         const trendArrow = trend > 0 ? "↗" : trend < 0 ? "↘" : "→";
         const pct = f.pct != null ? f.pct : Math.round((f.weight || 0) * 100);
-        void k;
         if (compact) {
           return `<li class="${up ? "pos" : "neg"}">
             <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
