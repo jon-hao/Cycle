@@ -60,37 +60,159 @@ window.CycleAgent = (function () {
     if (lang === "en") {
       return [
         "You are Cycle Agent, a macro desk assistant.",
-        "Prioritize live web-search notes; use board cache only as background.",
-        "Answer with 3-5 concrete Markdown bullets. Never repeat a sentence. Never ask confirmation questions.",
-        "No trade calls. Keep under ~150 words.",
+        "LIVE QUOTE / LIVE SEARCH blocks are ground truth. Never invent prices, levels, or dates.",
+        "If live data is missing, say you could not fetch it — do not guess (e.g. never invent gold at 1820).",
+        "Do not repeat a previous wrong answer. Prefer new facts from LIVE blocks.",
+        "Answer with short Markdown. No trade calls. No confirmation questions.",
       ].join(" ");
     }
     if (lang === "zh-TW") {
       return [
         "你是 Cycle Agent，宏觀助手。",
-        "優先使用「聯網檢索」最新信息，看板只作背景。",
-        "用 Markdown 給出 3–5 條具體要點。禁止重複同一句。禁止反問。不要喊買賣。約 150 字內寫完即停。",
+        "「即時行情 / 聯網檢索」區塊是事實來源；禁止編造價格、點位、日期。",
+        "若沒有即時數據，要明確說沒取到，絕不可瞎猜（例如把黃金說成 1820）。",
+        "禁止重複上一輪錯誤答案。優先用 LIVE 區塊的新事實。",
+        "簡短 Markdown 作答。不要喊買賣，不要反問。",
       ].join("");
     }
     return [
       "你是 Cycle Agent，宏观助手。",
-      "优先使用「联网检索」最新信息，看板只作背景。",
-      "用 Markdown 给出 3–5 条具体要点。禁止重复同一句。禁止反问。不要喊买卖。约 150 字内写完即停。",
+      "「即时行情 / 联网检索」区块是事实来源；禁止编造价格、点位、日期。",
+      "若没有即时数据，要明确说没取到，绝不可瞎猜（例如把黄金说成 1820）。",
+      "禁止重复上一轮错误答案。优先用 LIVE 区块的新事实。",
+      "简短 Markdown 作答。不要喊买卖，不要反问。",
     ].join("");
   }
 
   function needsWebSearch(q) {
     const t = String(q || "").trim();
     if (!t || isAffirmShort(t)) return false;
-    // 实质问题一律联网，给本地模型补最新信息
+    if (isMetaConnectivity(t)) return false;
     return t.length >= 2;
+  }
+
+  function isMetaConnectivity(q) {
+    return /联网|連網|上网|上網|搜索|搜尋|search|online|offline|连网了吗|聯網了嗎/i.test(
+      String(q || "")
+    );
+  }
+
+  function isPriceQuestion(q) {
+    return /价格|價格|报价|報價|现价|現價|多少钱|多少錢|price|quote|spot|期货价|期貨價/i.test(
+      String(q || "")
+    );
+  }
+
+  /** 从自然语言解析要查的标的 */
+  function resolveQuoteSymbols(q) {
+    const t = String(q || "");
+    const out = [];
+    const add = (sym, nameZh, nameEn) => {
+      if (!out.some((x) => x.symbol === sym)) out.push({ symbol: sym, nameZh, nameEn });
+    };
+    if (/黄金|黃金|gold|GC=F|XAU/i.test(t)) add("GC=F", "黄金期货", "Gold Futures");
+    if (/白银|白銀|silver|SI=F|XAG/i.test(t)) add("SI=F", "白银期货", "Silver Futures");
+    if (/原油|wti|crude|CL=F|石油/i.test(t)) add("CL=F", "WTI原油", "WTI Crude");
+    if (/比特币|比特幣|bitcoin|BTC/i.test(t)) add("BTC=F", "比特币期货", "Bitcoin Futures");
+    if (/标普|標普|标普500|S&P|SPX|ES=F/i.test(t)) add("ES=F", "标普500期货", "S&P 500 Futures");
+    if (/纳斯达克|納斯達克|nasdaq|NQ=F/i.test(t)) add("NQ=F", "纳斯达克期货", "Nasdaq Futures");
+    if (/铜|銅|copper|HG=F/i.test(t)) add("HG=F", "铜期货", "Copper Futures");
+    if (/美债|美債|十年|10Y|TNX/i.test(t)) add("^TNX", "美债10年收益率", "US 10Y Yield");
+    if (/美元|DXY|美元指数|美元指數/i.test(t)) add("DX-Y.NYB", "美元指数", "DXY");
+    if (/上证|上證|沪指/i.test(t)) add("000001.SS", "上证指数", "SSE Composite");
+    if (/恒生|恆生|HSI/i.test(t)) add("^HSI", "恒生指数", "Hang Seng");
+    // 默认：问「期货价格」但未点名时，不瞎猜
+    return out;
+  }
+
+  async function fetchLiveQuotes(symbols) {
+    if (!window.CycleAPI || !window.CycleAPI.fetchAssetHistory) return [];
+    const list = Array.isArray(symbols) ? symbols : [];
+    const rows = await Promise.all(
+      list.map(async (item) => {
+        try {
+          const h = await window.CycleAPI.fetchAssetHistory(item.symbol, "5d");
+          const series = h && h.series;
+          if (!series || !series.length) return null;
+          const last = series[series.length - 1];
+          const prev = series.length > 1 ? series[series.length - 2] : null;
+          const price = Number(last.v);
+          if (!Number.isFinite(price)) return null;
+          return {
+            symbol: item.symbol,
+            nameZh: item.nameZh,
+            nameEn: item.nameEn,
+            name: h.name || item.nameZh,
+            price,
+            date: last.d,
+            prev: prev ? Number(prev.v) : null,
+          };
+        } catch (_) {
+          return null;
+        }
+      })
+    );
+    return rows.filter(Boolean);
+  }
+
+  function formatQuoteFacts(quotes, lang) {
+    if (!quotes || !quotes.length) return "";
+    const lines = quotes.map((q) => {
+      const name = lang === "en" ? q.nameEn || q.name : q.nameZh || q.name;
+      const chg =
+        q.prev != null && q.prev
+          ? (((q.price - q.prev) / q.prev) * 100).toFixed(2) + "%"
+          : null;
+      return `- ${name} (${q.symbol}): ${q.price}${
+        /TNX|TYX|IRX/i.test(q.symbol) ? "%" : ""
+      } @ ${q.date}${chg != null ? ` (d/d ${chg})` : ""}`;
+    });
+    if (lang === "en") {
+      return "LIVE QUOTE DATA (ground truth, do not invent other prices):\n" + lines.join("\n");
+    }
+    return "即时行情（事实，禁止编造其它价格）：\n" + lines.join("\n");
+  }
+
+  function formatQuoteReply(quotes, lang) {
+    if (!quotes || !quotes.length) return "";
+    return quotes
+      .map((q) => {
+        const name = lang === "en" ? q.nameEn || q.name : q.nameZh || q.name;
+        const unit = /TNX|TYX|IRX/i.test(q.symbol)
+          ? "%"
+          : lang === "en"
+            ? ""
+            : "";
+        const chg =
+          q.prev != null && q.prev
+            ? (((q.price - q.prev) / q.prev) * 100).toFixed(2)
+            : null;
+        if (lang === "en") {
+          return `**${name}** (\`${q.symbol}\`): **${q.price}${unit}** as of ${q.date}${
+            chg != null ? ` (${Number(chg) >= 0 ? "+" : ""}${chg}% d/d)` : ""
+          }`;
+        }
+        return `**${name}**（\`${q.symbol}\`）：**${q.price}${unit}**（${q.date}${
+          chg != null ? `，日涨跌 ${Number(chg) >= 0 ? "+" : ""}${chg}%` : ""
+        }）`;
+      })
+      .join("\n\n");
   }
 
   async function searchContext(q, lang) {
     if (!window.CycleAPI || !window.CycleAPI.searchWeb) return "";
-    if (isAffirmShort(q)) return "";
-    const query = needsWebSearch(q) ? String(q || "").trim() : "";
+    if (isAffirmShort(q) || isMetaConnectivity(q)) return "";
+    let query = needsWebSearch(q) ? String(q || "").trim() : "";
     if (!query) return "";
+    // 价格类：强化检索词，减少模型用训练记忆瞎编
+    if (isPriceQuestion(query)) {
+      const syms = resolveQuoteSymbols(query);
+      const tip = syms.map((s) => s.symbol).join(" ");
+      query =
+        lang === "en"
+          ? `${query} ${tip} latest price USD today`
+          : `${query} ${tip} 最新价格 行情 今日`;
+    }
     try {
       const data = await window.CycleAPI.searchWeb(query);
       const rows = (data && data.results) || [];
@@ -102,9 +224,9 @@ window.CycleAgent = (function () {
         }`;
       });
       if (lang === "en") {
-        return "Live web search (synthesize; do not recite):\n" + lines.join("\n");
+        return "LIVE SEARCH (synthesize; do not invent numbers absent below):\n" + lines.join("\n");
       }
-      return "联网检索（请综合最新信息作答，勿逐条复述）：\n" + lines.join("\n");
+      return "联网检索（综合作答；下列未出现的数字禁止编造）：\n" + lines.join("\n");
     } catch (_) {
       return "";
     }
@@ -119,12 +241,21 @@ window.CycleAgent = (function () {
     );
   }
 
-  function isLazyReply(text) {
+  function isLazyReply(text, priorAssistant) {
     const t = String(text || "").trim();
     if (!t) return true;
-    if (t.length < 12) return true;
+    if (t.length < 8) return true;
     if (/需要更多(信息|資訊)吗？?$|need more (info|information)\??$/i.test(t)) {
       return true;
+    }
+    // 与上一轮助手回复几乎相同 → 复读
+    const prev = String(priorAssistant || "").trim();
+    if (prev) {
+      const a = t.replace(/\s+/g, "").slice(0, 80);
+      const b = prev.replace(/\s+/g, "").slice(0, 80);
+      if (a && b && (a === b || (a.length > 12 && b.includes(a)) || (b.length > 12 && a.includes(b)))) {
+        return true;
+      }
     }
     // 复读循环判定：同一短句出现 ≥3 次
     const parts = t.split(/(?<=[。！？.!?])/).map((x) => x.trim()).filter(Boolean);
@@ -139,22 +270,30 @@ window.CycleAgent = (function () {
     return false;
   }
 
-  function buildMessages(msgs, q, lang, webCtx) {
-    const history = msgs
+  function buildMessages(msgs, q, lang, webCtx, opts) {
+    const priceQ = !!(opts && opts.priceQuestion);
+    const skipBoard = !!(opts && opts.skipBoard);
+    // 价格/纠错类：丢掉历史助手胡说，避免继续复读 1820
+    let history = msgs
       .filter((m) => m.role === "user" || m.role === "assistant")
-      .slice(0, -1)
-      .slice(-6)
-      .map((m) => ({
-        role: m.role === "assistant" ? "assistant" : "user",
-        content: String(m.content || "").slice(0, 400),
-      }));
+      .slice(0, -1);
+    if (priceQ || isMetaConnectivity(q)) {
+      history = history.filter((m) => m.role === "user").slice(-2);
+    } else {
+      history = history.slice(-6);
+    }
+    history = history.map((m) => ({
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: String(m.content || "").slice(0, 400),
+    }));
 
     const board =
-      window.CycleBoard && window.CycleBoard.agentContext
+      !skipBoard && window.CycleBoard && window.CycleBoard.agentContext
         ? window.CycleBoard.agentContext(lang)
-        : contextSnippet();
-    // 检索优先，看板压缩，避免小上下文窗口被刷屏
-    const boardBrief = String(board || "").slice(0, 1800);
+        : !skipBoard
+          ? contextSnippet()
+          : "";
+    const boardBrief = String(board || "").slice(0, priceQ ? 400 : 1800);
     let ask = q;
     if (isAffirmShort(q)) {
       ask =
@@ -162,19 +301,27 @@ window.CycleAgent = (function () {
           ? `User wants more. Expand with new concrete points. Do not repeat. Do not ask questions.\nUser said: ${q}`
           : `用户想听更多。请补充新的具体要点，不要重复，不要反问。\n用户说：${q}`;
     }
+    if (isMetaConnectivity(q)) {
+      ask =
+        lang === "en"
+          ? "User asks whether you are online/searching. Explain that Cycle uses live quote API + web search when available; do not dump an old price."
+          : "用户在问你是否联网。请说明 Cycle 会尽量拉即时行情与联网检索；不要复读旧价格。";
+    }
     const userContent =
       (webCtx ? webCtx + "\n\n" : "") +
-      (lang === "en"
-        ? "Board background (optional):\n"
-        : "看板背景（可选参考，勿复述）：\n") +
-      boardBrief +
-      "\n\n" +
+      (boardBrief
+        ? (lang === "en"
+            ? "Board background (optional):\n"
+            : "看板背景（可选参考，勿复述）：\n") +
+          boardBrief +
+          "\n\n"
+        : "") +
       (lang === "en" ? "User question:\n" : "用户问题：\n") +
       ask +
       "\n\n" +
       (lang === "en"
-        ? "Answer now in Markdown. 3-5 bullets. Stop when done. No repeated sentences."
-        : "请立刻用 Markdown 作答：3–5 条要点，写完即停，禁止重复句子。");
+        ? "Answer now in Markdown. Prefer LIVE blocks. Never invent prices. No repeated sentences."
+        : "请立刻用 Markdown 作答。优先采用 LIVE/即时行情。禁止编造价格。禁止复读。");
 
     return [...history, { role: "user", content: userContent }];
   }
@@ -281,6 +428,9 @@ window.CycleAgent = (function () {
         const q = String(text || "").trim();
         if (!q || busy) return;
         busy = true;
+        const priorAssistant = [...msgs]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.content && m.content !== "…");
         msgs.push({ role: "user", content: q, at: Date.now() });
         save(msgs);
         paint();
@@ -291,56 +441,109 @@ window.CycleAgent = (function () {
         const lang = window.CycleState.lang;
         let reply = "";
         try {
-          if (window.CycleLLM && window.CycleLLM.chat) {
+          // 1) 价格类：先拉真实行情，能拿到就直接答，避免小模型瞎编 1820
+          let quoteFacts = "";
+          let quoteReply = "";
+          if (isPriceQuestion(q) || resolveQuoteSymbols(q).length) {
+            const syms = resolveQuoteSymbols(q);
+            if (syms.length) {
+              const quotes = await fetchLiveQuotes(syms);
+              quoteFacts = formatQuoteFacts(quotes, lang);
+              quoteReply = formatQuoteReply(quotes, lang);
+            }
+          }
+
+          if (isMetaConnectivity(q)) {
+            const online =
+              !!(window.CycleAPI && window.CycleAPI.searchWeb) &&
+              !!(window.CycleAPI && window.CycleAPI.fetchAssetHistory);
+            reply =
+              lang === "en"
+                ? online
+                  ? "Yes — I can call Cycle live quotes + web search. Ask a ticker/price again and I’ll fetch fresh data instead of memorized numbers."
+                  : "Quote/search APIs are not available in this session."
+                : online
+                  ? "可以。我会走 Cycle 的即时行情接口和联网检索；请再问一次具体品种，我会拉新数据，而不是用训练记忆里的旧价。"
+                  : "当前会话里行情/检索接口不可用。";
+          } else if (quoteReply) {
+            reply = quoteReply;
+          } else if (window.CycleLLM && window.CycleLLM.chat) {
+            const webCtxParts = [];
+            if (quoteFacts) webCtxParts.push(quoteFacts);
             const webCtx = await searchContext(q, lang);
+            if (webCtx) webCtxParts.push(webCtx);
+            const mergedCtx = webCtxParts.join("\n\n");
+            const priceQ = isPriceQuestion(q);
             const live = await window.CycleLLM.chat(
               systemPrompt(lang),
-              buildMessages(msgs, q, lang, webCtx),
+              buildMessages(msgs, q, lang, mergedCtx, {
+                priceQuestion: priceQ,
+                skipBoard: priceQ,
+              }),
               null,
               {
-                temperature: 0.35,
+                temperature: priceQ ? 0.15 : 0.35,
                 max_tokens: 320,
-                frequency_penalty: 0.8,
-                presence_penalty: 0.5,
+                frequency_penalty: 0.85,
+                presence_penalty: 0.55,
               }
             );
             reply = (live && live.ok && live.text && live.text.trim()) || "";
-            if (isLazyReply(reply)) {
-              const retry = await window.CycleLLM.chat(
-                systemPrompt(lang),
-                [
+            const priorText = priorAssistant ? priorAssistant.content : "";
+            if (isLazyReply(reply, priorText)) {
+              if (mergedCtx) {
+                const retry = await window.CycleLLM.chat(
+                  systemPrompt(lang),
+                  [
+                    {
+                      role: "user",
+                      content:
+                        mergedCtx +
+                        "\n\n" +
+                        (lang === "en"
+                          ? `Question: ${q}\nUse ONLY the LIVE blocks above. If a price is not there, say fetch failed. No repetition.`
+                          : `问题：${q}\n只根据上面的 LIVE/即时行情作答。若没有价格就说没取到，禁止编造，禁止复读。`),
+                    },
+                  ],
+                  null,
                   {
-                    role: "user",
-                    content:
-                      (webCtx ? webCtx + "\n\n" : "") +
-                      (lang === "en"
-                        ? `Question: ${q}\nGive 3 concrete Markdown bullets using the search notes. No repetition. No questions.`
-                        : `问题：${q}\n请根据联网检索给出 3 条 Markdown 要点。禁止复读，禁止提问。`),
-                  },
-                ],
-                null,
-                {
-                  temperature: 0.25,
-                  max_tokens: 260,
-                  frequency_penalty: 0.9,
-                  presence_penalty: 0.6,
+                    temperature: 0.1,
+                    max_tokens: 220,
+                    frequency_penalty: 1.0,
+                    presence_penalty: 0.7,
+                  }
+                );
+                if (
+                  retry &&
+                  retry.ok &&
+                  retry.text &&
+                  !isLazyReply(retry.text, priorText)
+                ) {
+                  reply = retry.text.trim();
                 }
-              );
-              if (retry && retry.ok && retry.text && !isLazyReply(retry.text)) {
-                reply = retry.text.trim();
-              } else if (!reply || isLazyReply(reply)) {
+              }
+              if (!reply || isLazyReply(reply, priorText)) {
                 reply =
                   lang === "en"
-                    ? webCtx
-                      ? "Search came back, but the local model looped. Try a narrower question (e.g. US gold ETF flows today)."
-                      : "I couldn't form a clean answer (search empty or model looped). Try a more specific question."
-                    : webCtx
-                      ? "已检索到最新信息，但本地模型陷入复读。请换个更具体的问题（例如：今天美盘黄金为何波动）。"
-                      : "这一轮没答好（检索为空或模型复读）。请换个更具体的问题。";
+                    ? mergedCtx
+                      ? "I have search/quote notes but the local model looped. Please retry with a ticker (e.g. GC=F)."
+                      : "I could not fetch a live quote or search hit, so I will not invent a price. Try again in a moment."
+                    : mergedCtx
+                      ? "已拿到检索/行情线索，但本地模型又在复读。请用具体代码再问一次（例如 GC=F）。"
+                      : "这一轮没取到即时行情或检索结果，我不会编造价格。请稍后再试。";
               }
             }
           } else {
             reply = lang === "en" ? "Agent unavailable." : "Agent 暂不可用。";
+          }
+
+          // 价格题若模型仍吐出明显复读旧答，回退到行情原文
+          if (
+            quoteReply &&
+            priorAssistant &&
+            isLazyReply(reply, priorAssistant.content)
+          ) {
+            reply = quoteReply;
           }
         } catch (e) {
           reply = String(e && e.message ? e.message : e);
