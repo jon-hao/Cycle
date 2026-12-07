@@ -26,6 +26,15 @@ window.CycleMD = (function () {
     return decodeBasicEntities(String(s || "").replace(/<[^>]+>/g, "")).trim();
   }
 
+  function richTextToMd(html) {
+    let s = String(html || "");
+    s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**");
+    s = s.replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*");
+    s = s.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`");
+    s = s.replace(/<br\s*\/?>/gi, " ");
+    return stripTags(s);
+  }
+
   function cellText(node) {
     if (!node) return "";
     return String(node.textContent || "")
@@ -101,9 +110,7 @@ window.CycleMD = (function () {
           const items = Array.from(list.querySelectorAll(":scope > li"));
           const lines = items
             .map((li, idx) => {
-              const text = stripTags(
-                String(li.innerHTML || "").replace(/<br\s*\/?>/gi, " ")
-              );
+              const text = richTextToMd(li.innerHTML || "");
               return text ? (ordered ? `${idx + 1}. ${text}` : `- ${text}`) : "";
             })
             .filter(Boolean);
@@ -115,7 +122,7 @@ window.CycleMD = (function () {
     const liRe = /<li\b[^>]*>([\s\S]*?)(?:<\/li>|$)/gi;
     let m;
     while ((m = liRe.exec(block))) {
-      const text = stripTags(m[1].replace(/<br\s*\/?>/gi, " "));
+      const text = richTextToMd(m[1]);
       if (text) items.push(text);
     }
     return items
