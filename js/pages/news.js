@@ -116,16 +116,23 @@ window.CyclePages.news = (function () {
     const lang = window.CycleState.lang;
     const embedded = !!(opts && opts.embedded);
 
+    const skelNews = () => `<article class="news-card skel-card" aria-hidden="true">
+        <div class="news-meta">
+          <div class="skel-line w40"></div>
+          <div class="skel-line w60"></div>
+        </div>
+        <div class="skel-line w80 big"></div>
+        <div class="skel-line w60"></div>
+      </article>`;
+    const skelNewsList = Array.from({ length: 10 }, skelNews).join("");
     if (!embedded) {
       root.innerHTML = `
-        <section class="panel">
+        <section class="panel page-loading" aria-busy="true">
           <div class="panel-head"><h2 class="card-title">${window.t("navNews")}</h2></div>
-          <div class="news-list" id="newsList">
-            <div class="skel-block skel-list"></div>
-          </div>
+          <div class="news-list" id="newsList">${skelNewsList}</div>
         </section>`;
     } else {
-      root.innerHTML = `<div class="news-list" id="newsList"><div class="skel-block skel-list"></div></div>`;
+      root.innerHTML = `<div class="news-list news-list-loading" id="newsList">${skelNewsList}</div>`;
     }
 
     const box = root.querySelector("#newsList");

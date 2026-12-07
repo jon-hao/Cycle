@@ -2048,6 +2048,22 @@ window.CyclePages.relations = (function () {
     if (force) clearHistoryCache();
     let pins = [];
 
+    const skelCard = () => `<article class="rel-card skel-card" aria-hidden="true">
+        <div class="rel-card-head">
+          <div class="skel-line w60 big"></div>
+          <div class="skel-line w40"></div>
+        </div>
+        <div class="skel-block rel-skel-chart"></div>
+        <div class="rel-card-factors">
+          <div class="skel-line w80"></div>
+          <div class="skel-line w60"></div>
+          <div class="skel-line w80"></div>
+          <div class="skel-line w40"></div>
+          <div class="skel-line w60"></div>
+        </div>
+      </article>`;
+    // 与默认钉选数量一致，宽屏双列铺满
+    const skelCount = Math.max(6, DEFAULTS.length);
     root.innerHTML = `
       <section class="panel rel-panel page-loading" aria-busy="true">
         <div class="panel-head">
@@ -2060,7 +2076,7 @@ window.CyclePages.relations = (function () {
           <div class="rel-search-results" id="relResults" hidden></div>
         </div>
         <div class="rel-grid" id="relGrid">
-          <div class="skel-block skel-list"></div>
+          ${Array.from({ length: skelCount }, skelCard).join("")}
         </div>
       </section>`;
 

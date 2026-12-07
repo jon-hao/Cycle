@@ -298,12 +298,20 @@ window.CyclePages.calendar = (function () {
             </div>
           </div>`;
 
+      const calSkel = `<div class="cal-skel" aria-hidden="true">
+          <div class="skel-block cal-skel-grid"></div>
+          <div class="skel-line w80"></div>
+          <div class="skel-line w60"></div>
+          <div class="skel-line w80"></div>
+          <div class="skel-line w40"></div>
+          <div class="skel-line w60"></div>
+        </div>`;
       root.innerHTML = embedded
-        ? `${toolbar}<div id="calBody"><div class="skel-block skel-list"></div></div>`
+        ? `${toolbar}<div id="calBody" class="cal-body-loading">${calSkel}</div>`
         : `
-        <section class="panel">
+        <section class="panel page-loading" aria-busy="true">
           ${toolbar}
-          <div id="calBody"><div class="skel-block skel-list"></div></div>
+          <div id="calBody" class="cal-body-loading">${calSkel}</div>
         </section>
       `;
 
