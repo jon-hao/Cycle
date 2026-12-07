@@ -317,6 +317,35 @@ window.CyclePages.relations = (function () {
     return (b - a) / a;
   }
 
+  /** 周期切两半的累计涨跌，用于「贡献趋向」 */
+  function halfPeriodReturns(series) {
+    if (!series || series.length < 4) return { early: 0, late: 0 };
+    const mid = Math.floor(series.length / 2);
+    const a0 = series[0].v;
+    const a1 = series[mid].v;
+    const b0 = series[mid].v;
+    const b1 = series[series.length - 1].v;
+    return {
+      early:
+        a0 != null && a1 != null && Number.isFinite(a0) && a0
+          ? (a1 - a0) / a0
+          : 0,
+      late:
+        b0 != null && b1 != null && Number.isFinite(b0) && b0
+          ? (b1 - b0) / b0
+          : 0,
+    };
+  }
+
+  function contributionTrend(earlyScore, lateScore) {
+    const e = Math.abs(earlyScore || 0);
+    const l = Math.abs(lateScore || 0);
+    const base = Math.max(e, l, 1e-6);
+    if (l - e > base * 0.18 + 1e-4) return 1;
+    if (e - l > base * 0.18 + 1e-4) return -1;
+    return 0;
+  }
+
   function sampleStd(arr) {
     if (!arr || arr.length < 2) return 0;
     let s = 0;
@@ -910,6 +939,58 @@ window.CyclePages.relations = (function () {
     scores.earnings = assetMove - explained;
     if (earnSupport) scores.earnings += (earnSupport.score || 0) * 0.25;
 
+    // 各柱贡献趋向：周期前半 vs 后半的 |贡献|，不再沿用代理相关强度
+    const assetHalves = halfPeriodReturns(main.series);
+    function proxyHalfScore(proxy) {
+      if (!proxy) return { early: 0, late: 0 };
+      const h = halfPeriodReturns(proxy.series);
+      const b =
+        betas[proxy.id] != null
+          ? betas[proxy.id]
+          : proxy.beta != null
+            ? proxy.beta
+            : 0;
+      return { early: b * h.early, late: b * h.late };
+    }
+    const valH = proxyHalfScore(primaryVal);
+    const flowH = proxyHalfScore(primaryFlow);
+    const otherH = proxyHalfScore(primaryOther);
+    let otherEarlyExtra = 0;
+    let otherLateExtra = 0;
+    byPillar.other.forEach((p) => {
+      if (primaryOther && p.id === primaryOther.id) return;
+      const h = halfPeriodReturns(p.series);
+      const b = p.beta != null ? p.beta : 0;
+      otherEarlyExtra += b * h.early * 0.35;
+      otherLateExtra += b * h.late * 0.35;
+    });
+    const halfScores = {
+      valuation: valH,
+      flows: flowH,
+      other: {
+        early: otherH.early + otherEarlyExtra,
+        late: otherH.late + otherLateExtra,
+      },
+      earnings: {
+        early:
+          assetHalves.early -
+          (valH.early + flowH.early + otherH.early + otherEarlyExtra) +
+          (earnSupport
+            ? (earnSupport.beta || 0) *
+              halfPeriodReturns(earnSupport.series).early *
+              0.25
+            : 0),
+        late:
+          assetHalves.late -
+          (valH.late + flowH.late + otherH.late + otherLateExtra) +
+          (earnSupport
+            ? (earnSupport.beta || 0) *
+              halfPeriodReturns(earnSupport.series).late *
+              0.25
+            : 0),
+      },
+    };
+
     const top = PILLAR_ORDER.map((pid) => {
       const meta = pillarMeta(asset, pid);
       const members = byPillar[pid] || [];
@@ -924,8 +1005,9 @@ window.CyclePages.relations = (function () {
       const score = scores[pid] || 0;
       const push = Math.abs(score) < 1e-8 ? 0 : score > 0 ? 1 : -1;
       const corr = primary && primary.corr != null ? primary.corr : 0;
-      const from = primary && primary.from ? primary.from : main.series[0] && main.series[0].d;
-      const trend = primary ? primary.trend || 0 : 0;
+      const from = main.series[0] && main.series[0].d;
+      const hs = halfScores[pid] || { early: 0, late: 0 };
+      const trend = contributionTrend(hs.early, hs.late);
       const resid = assetMove - explained;
       const supportScore = earnSupport ? (earnSupport.score || 0) * 0.25 : 0;
       const childParts = pillarChildStories(
@@ -1090,12 +1172,12 @@ window.CyclePages.relations = (function () {
   function trendLabel(trend) {
     const lang = window.CycleState.lang;
     if (trend > 0) {
-      return lang === "en" ? "influence rising" : "影响趋向增加";
+      return lang === "en" ? "contribution rising" : "贡献趋向增加";
     }
     if (trend < 0) {
-      return lang === "en" ? "influence easing" : "影响趋向降低";
+      return lang === "en" ? "contribution easing" : "贡献趋向降低";
     }
-    return lang === "en" ? "influence steady" : "影响趋向平稳";
+    return lang === "en" ? "contribution steady" : "贡献趋向平稳";
   }
 
   function spanLabel(from, to) {
