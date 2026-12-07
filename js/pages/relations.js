@@ -63,6 +63,12 @@ window.CyclePages.relations = (function () {
     return `<span class="rel-tag" data-kind="${escapeHtml(kind || "")}">${escapeHtml(k)}</span>`;
   }
 
+  const REL_SERIES_COLORS = ["#dc2626", "#ca8a04", "#059669", "#7c3aed", "#ea580c"];
+
+  function relSeriesColor(i) {
+    return REL_SERIES_COLORS[i % REL_SERIES_COLORS.length];
+  }
+
   function factorUniverse(asset) {
     const isCn =
       (asset &&
@@ -926,7 +932,7 @@ window.CyclePages.relations = (function () {
       ].concat(
         (current.factors || []).slice(0, 3).map((f, i) => ({
           label: f.name,
-          color: bandTone(f.bandIndex != null ? f.bandIndex : i).solid,
+          color: relSeriesColor(i),
           points: f.series,
         }))
       );
@@ -980,7 +986,7 @@ window.CyclePages.relations = (function () {
       ].concat(
         (current.factors || []).slice(0, 3).map((f, i) => ({
           label: f.name,
-          color: bandTone(f.bandIndex != null ? f.bandIndex : i).solid,
+          color: relSeriesColor(i),
           points: f.series,
         }))
       );
