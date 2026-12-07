@@ -3,32 +3,29 @@ window.CyclePages = window.CyclePages || {};
 window.CyclePages.relations = (function () {
   const PIN_KEY = "cycle-relations-pins";
   /**
-   * 可量化代理，kind 标签：
-   * sentiment 情绪 / geo 地缘政治 / fx 汇率 / rates 利率
-   * fundamentals 基本面 / economy 经济环境
+   * 叙事四柱的可量化代理：
+   * earnings 盈利/产业 · valuation 利率流动性估值 · flows 资金与结构 · other 情绪地缘其余
    */
-  const FACTOR_DEFS = [
-    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
-    { id: "tyx", symbol: "^TYX", nameZh: "美债30年收益率", nameEn: "US 30Y Yield", kind: "rates" },
-    { id: "irx", symbol: "^IRX", nameZh: "美债3月收益率", nameEn: "US 3M Yield", kind: "economy" },
-    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
-    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
-    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
-    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
-    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals" },
-    { id: "zb", symbol: "ZB=F", nameZh: "美债期货", nameEn: "US Bond Futures", kind: "rates" },
+  const PROXY_DEFS = [
+    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates", pillar: "valuation", role: "primary" },
+    { id: "zb", symbol: "ZB=F", nameZh: "美债期货", nameEn: "US Bond Futures", kind: "rates", pillar: "valuation", role: "support" },
+    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx", pillar: "flows", role: "primary" },
+    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment", pillar: "other", role: "primary" },
+    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo", pillar: "other", role: "support" },
+    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo", pillar: "other", role: "support" },
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals", pillar: "earnings", role: "support" },
   ];
 
-  const FACTOR_DEFS_CN = [
-    { id: "sse", symbol: "000001.SS", nameZh: "上证指数", nameEn: "SSE Composite", kind: "fundamentals" },
-    { id: "hsi", symbol: "^HSI", nameZh: "恒生指数", nameEn: "Hang Seng", kind: "fundamentals" },
-    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates" },
-    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx" },
-    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo" },
-    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment" },
-    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo" },
-    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals" },
+  const PROXY_DEFS_CN = [
+    { id: "hg", symbol: "HG=F", nameZh: "铜期货", nameEn: "Copper", kind: "fundamentals", pillar: "earnings", role: "support" },
+    { id: "tnx", symbol: "^TNX", nameZh: "美债10年收益率", nameEn: "US 10Y Yield", kind: "rates", pillar: "valuation", role: "primary" },
+    { id: "dxy", symbol: "DX-Y.NYB", nameZh: "美元指数", nameEn: "DXY", kind: "fx", pillar: "flows", role: "primary" },
+    { id: "vix", symbol: "^VIX", nameZh: "VIX波动率", nameEn: "VIX", kind: "sentiment", pillar: "other", role: "primary" },
+    { id: "cl", symbol: "CL=F", nameZh: "WTI原油", nameEn: "WTI Crude", kind: "geo", pillar: "other", role: "support" },
+    { id: "gc", symbol: "GC=F", nameZh: "黄金期货", nameEn: "Gold", kind: "geo", pillar: "other", role: "support" },
   ];
+
+  const PILLAR_ORDER = ["earnings", "valuation", "flows", "other"];
 
   /** 标签色（徽章） */
   const KIND_COLORS = {
@@ -69,15 +66,86 @@ window.CyclePages.relations = (function () {
     return REL_SERIES_COLORS[i % REL_SERIES_COLORS.length];
   }
 
-  function factorUniverse(asset) {
-    const isCn =
+  function isCnAsset(asset) {
+    return (
       (asset &&
         (/(\.SS|\.SZ|\.SH)$/i.test(asset.symbol) ||
           /上证|沪深|恒生|A股|中国/i.test(
             String(asset.nameZh || asset.name || "")
           ))) ||
-      (window.CycleState && window.CycleState.country === "CN");
-    return isCn ? FACTOR_DEFS_CN : FACTOR_DEFS;
+      (window.CycleState && window.CycleState.country === "CN")
+    );
+  }
+
+  function isUsEquityAsset(asset) {
+    const s = `${asset && asset.symbol} ${asset && asset.nameZh} ${asset && asset.nameEn}`;
+    return /NQ=F|ES=F|YM=F|纳斯达克|标普|道琼|Nasdaq|S&P|Dow/i.test(s);
+  }
+
+  function factorUniverse(asset) {
+    return isCnAsset(asset) ? PROXY_DEFS_CN : PROXY_DEFS;
+  }
+
+  function pillarMeta(asset, pillarId) {
+    const lang = window.CycleState.lang;
+    const en = lang === "en";
+    const usEq = isUsEquityAsset(asset);
+    const cn = isCnAsset(asset);
+    if (pillarId === "earnings") {
+      if (usEq) {
+        return {
+          id: "earnings",
+          kind: "fundamentals",
+          name: en
+            ? "Tech earnings & industry expansion"
+            : "科技盈利与产业扩张",
+        };
+      }
+      if (cn) {
+        return {
+          id: "earnings",
+          kind: "fundamentals",
+          name: en ? "Earnings & fundamentals" : "盈利与基本面扩张",
+        };
+      }
+      return {
+        id: "earnings",
+        kind: "fundamentals",
+        name: en ? "Fundamentals & industry expansion" : "基本面与产业扩张",
+      };
+    }
+    if (pillarId === "valuation") {
+      return {
+        id: "valuation",
+        kind: "rates",
+        name: en
+          ? "Valuation: rates & liquidity"
+          : "估值抬升：利率与流动性",
+      };
+    }
+    if (pillarId === "flows") {
+      if (usEq) {
+        return {
+          id: "flows",
+          kind: "fx",
+          name: en
+            ? "US capital absorption & winner-take-most"
+            : "美股吸金与赢家通吃",
+        };
+      }
+      return {
+        id: "flows",
+        kind: "fx",
+        name: en ? "Capital flows & FX" : "资金流向与汇率结构",
+      };
+    }
+    return {
+      id: "other",
+      kind: "sentiment",
+      name: en
+        ? "Sentiment, geopolitics & other"
+        : "情绪、地缘与其余",
+    };
   }
 
   const DEFAULTS = [
@@ -218,6 +286,62 @@ window.CyclePages.relations = (function () {
   function factorPushState(f) {
     if (f && f.push != null) return f.push;
     return f && f.corr >= 0 ? 1 : -1;
+  }
+
+  function solveLinearSystem(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => row.slice().concat([b[i]]));
+    for (let col = 0; col < n; col++) {
+      let pivot = col;
+      for (let r = col + 1; r < n; r++) {
+        if (Math.abs(M[r][col]) > Math.abs(M[pivot][col])) pivot = r;
+      }
+      if (Math.abs(M[pivot][col]) < 1e-12) return null;
+      if (pivot !== col) {
+        const tmp = M[col];
+        M[col] = M[pivot];
+        M[pivot] = tmp;
+      }
+      const div = M[col][col];
+      for (let c = col; c <= n; c++) M[col][c] /= div;
+      for (let r = 0; r < n; r++) {
+        if (r === col) continue;
+        const f = M[r][col];
+        for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+      }
+    }
+    return M.map((row) => row[n]);
+  }
+
+  /** 多元回归 y ~ a + Xβ，返回 { alpha, betas }；失败则 null */
+  function olsWithIntercept(y, xCols) {
+    const n = y.length;
+    const k = xCols.length;
+    if (!n || !k || xCols.some((x) => x.length !== n) || n < k + 8) return null;
+    const dim = k + 1;
+    const A = Array.from({ length: dim }, () => Array(dim).fill(0));
+    const b = Array(dim).fill(0);
+    for (let i = 0; i < n; i++) {
+      const row = [1];
+      for (let j = 0; j < k; j++) row.push(xCols[j][i]);
+      for (let r = 0; r < dim; r++) {
+        b[r] += row[r] * y[i];
+        for (let c = 0; c < dim; c++) A[r][c] += row[r] * row[c];
+      }
+    }
+    // ridge
+    for (let i = 0; i < dim; i++) A[i][i] += 1e-6;
+    const sol = solveLinearSystem(A, b);
+    if (!sol) return null;
+    return { alpha: sol[0], betas: sol.slice(1) };
+  }
+
+  function alignMany(seriesList) {
+    if (!seriesList.length) return { dates: [], cols: [] };
+    const maps = seriesList.map((s) => new Map(s.map((p) => [p.d, p.v])));
+    const dates = seriesList[0].map((p) => p.d).filter((d) => maps.every((m) => m.has(d)));
+    const cols = maps.map((m) => dates.map((d) => m.get(d)));
+    return { dates, cols };
   }
 
   /** 把正数权重收成整数百分比，总和 100 */
@@ -533,10 +657,8 @@ window.CyclePages.relations = (function () {
     return d;
   }
 
-  function pickFactors(asset) {
-    return factorUniverse(asset)
-      .filter((f) => f.symbol !== asset.symbol)
-      .slice(0, 7);
+  function pickProxies(asset) {
+    return factorUniverse(asset).filter((f) => f.symbol !== asset.symbol);
   }
 
   async function qualitativeNote(asset, top, period) {
@@ -572,12 +694,12 @@ window.CyclePages.relations = (function () {
       try {
         const system =
           lang === "en"
-            ? "You are a macro desk. Combine statistical correlations with geopolitics/policy/sentiment from search notes. 2-4 short Chinese or English sentences matching user language. Say correlation≠causation. No trade calls."
-            : "你是宏观研究助手。把统计相关性与检索里的地缘政治/国家政策/情绪/利率线索合成 2–4 句综合关系判断。必须强调相关≠因果。禁止喊买卖。";
+            ? "You are a macro desk. Explain drivers as earnings/industry, valuation/rates/liquidity, capital flows/structure, and residual sentiment/geo. 2-4 short sentences. Correlation≠causation. No trade calls."
+            : "你是宏观研究助手。用「盈利/产业、估值与流动性、资金与结构、情绪地缘与其余」四类叙事解释驱动，2–4 句。必须强调相关≠因果。禁止喊买卖。";
         const user =
           (lang === "en"
-            ? `Asset ${name}, window ${period}. Stats: ${corrLine}\nSearch:\n${searchBits || "(none)"}\nWrite a brief integrated driver read.`
-            : `资产 ${name}，窗口 ${period}。统计：${corrLine}\n检索：\n${searchBits || "（无）"}\n请写综合驱动关系（利率/政策/情绪/地缘），勿只复述相关系数。`);
+            ? `Asset ${name}, window ${period}. Pillars: ${corrLine}\nSearch:\n${searchBits || "(none)"}\nWrite a brief integrated driver read.`
+            : `资产 ${name}，窗口 ${period}。四柱归因：${corrLine}\n检索：\n${searchBits || "（无）"}\n请按盈利/估值流动性/资金结构/其余来写，勿只复述代理指标名称。`);
         const live = await window.CycleLLM.chat(system, user, null, {
           max_tokens: 180,
         });
@@ -616,10 +738,11 @@ window.CyclePages.relations = (function () {
       return { asset, series: [], factors: [], markers: [], bands: [], note: null };
     }
     const assetRet = returns(main.series);
-    const factors = [];
-    const factorSeries = [];
+    const assetMove = periodReturn(main.series);
     const win = Math.min(60, Math.max(20, Math.floor(assetRet.length / 5)));
-    for (const f of pickFactors(asset)) {
+
+    const proxies = [];
+    for (const f of pickProxies(asset)) {
       try {
         const h = await history(f.symbol, period);
         if (!h || !h.series || h.series.length < 10) continue;
@@ -631,16 +754,17 @@ window.CyclePages.relations = (function () {
         const meta = influenceFromRoll(roll);
         const factorMove = periodReturn(h.series);
         const contrib = periodContribution(corr, xa, xb, factorMove);
-        factors.push({
+        proxies.push({
           id: f.id,
           symbol: f.symbol,
           kind: f.kind,
+          pillar: f.pillar,
+          role: f.role || "support",
           name: factorName(f),
           corr,
           factorMove,
           beta: contrib.beta,
           score: contrib.score,
-          push: contrib.push,
           series: h.series,
           ret: fr,
           roll,
@@ -650,55 +774,219 @@ window.CyclePages.relations = (function () {
           fromAlign: meta.fromIdxAlign,
           toAlign: meta.toIdxAlign,
         });
-        factorSeries.push({ id: f.id, name: factorName(f), series: h.series, corr });
       } catch (_) {}
     }
-    // 按「该周期累计助力/拖累贡献」排序；贡献都接近 0 时回退到 |corr|
-    const scoreMass = factors.reduce((s, f) => s + Math.abs(f.score || 0), 0);
+
+    const byPillar = {};
+    PILLAR_ORDER.forEach((id) => {
+      byPillar[id] = proxies.filter((p) => p.pillar === id);
+    });
+
+    function pickPrimary(list, preferIds) {
+      if (!list || !list.length) return null;
+      if (preferIds && preferIds.length) {
+        for (const id of preferIds) {
+          const hit = list.find((p) => p.id === id);
+          if (hit) return hit;
+        }
+      }
+      const prim = list.find((p) => p.role === "primary");
+      if (prim) return prim;
+      return list.slice().sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr))[0];
+    }
+
+    const primaryVal = pickPrimary(byPillar.valuation, ["zb", "tnx"]);
+    const primaryFlow = pickPrimary(byPillar.flows, ["dxy"]);
+    const primaryOther = pickPrimary(byPillar.other, ["vix"]);
+    const earnSupport = pickPrimary(byPillar.earnings, ["hg"]);
+
+    // 回归：标的收益 ~ 利率 + 美元 + 波动；残差归「盈利/产业」叙事柱
+    const regProxies = [primaryVal, primaryFlow, primaryOther].filter(Boolean);
+    let scores = {
+      earnings: 0,
+      valuation: 0,
+      flows: 0,
+      other: 0,
+    };
+    let betas = {};
+    if (regProxies.length) {
+      const retSeries = [assetRet].concat(regProxies.map((p) => p.ret));
+      const aligned = alignMany(retSeries);
+      if (aligned.dates.length >= 30) {
+        const y = aligned.cols[0];
+        const xs = aligned.cols.slice(1);
+        const fit = olsWithIntercept(y, xs);
+        if (fit) {
+          regProxies.forEach((p, i) => {
+            betas[p.id] = fit.betas[i];
+            const c = fit.betas[i] * (p.factorMove || 0);
+            if (p.pillar === "valuation") scores.valuation += c;
+            else if (p.pillar === "flows") scores.flows += c;
+            else if (p.pillar === "other") scores.other += c;
+          });
+        }
+      }
+    }
+    // 回归失败时回退单因子贡献
+    if (!Object.keys(betas).length) {
+      if (primaryVal) scores.valuation = primaryVal.score || 0;
+      if (primaryFlow) scores.flows = primaryFlow.score || 0;
+      if (primaryOther) scores.other = primaryOther.score || 0;
+    }
+    // 其余代理并入 other 柱（原油/黄金等）
+    byPillar.other.forEach((p) => {
+      if (primaryOther && p.id === primaryOther.id) return;
+      scores.other += (p.score || 0) * 0.35;
+    });
+    // 盈利柱 = 标的累计涨跌 − 已解释部分；铜作为基本面辅助并入
+    const explained = scores.valuation + scores.flows + scores.other;
+    scores.earnings = assetMove - explained;
+    if (earnSupport) scores.earnings += (earnSupport.score || 0) * 0.25;
+
+    const top = PILLAR_ORDER.map((pid) => {
+      const meta = pillarMeta(asset, pid);
+      const members = byPillar[pid] || [];
+      const primary =
+        pid === "valuation"
+          ? primaryVal
+          : pid === "flows"
+            ? primaryFlow
+            : pid === "other"
+              ? primaryOther
+              : earnSupport || primaryVal || members[0] || null;
+      const score = scores[pid] || 0;
+      const push = Math.abs(score) < 1e-8 ? 0 : score > 0 ? 1 : -1;
+      const corr = primary && primary.corr != null ? primary.corr : 0;
+      const from = primary && primary.from ? primary.from : main.series[0] && main.series[0].d;
+      const trend = primary ? primary.trend || 0 : 0;
+      const childParts = [];
+      if (pid === "earnings") {
+        const resid = assetMove - explained;
+        childParts.push({
+          label:
+            window.CycleState.lang === "en"
+              ? "Earnings/industry residual after macro"
+              : "剔除宏观后的盈利/产业残差",
+          score: resid,
+          from,
+          to: null,
+        });
+        if (earnSupport) {
+          childParts.push({
+            label: earnSupport.name,
+            score: (earnSupport.score || 0) * 0.25,
+            from: earnSupport.from,
+            to: null,
+          });
+        }
+      } else {
+        members.forEach((m) => {
+          const w = primary && m.id === primary.id ? 1 : 0.35;
+          const sc =
+            primary && m.id === primary.id && betas[m.id] != null
+              ? betas[m.id] * (m.factorMove || 0)
+              : (m.score || 0) * w;
+          childParts.push({
+            label: m.name,
+            score: sc,
+            from: m.from,
+            to: null,
+          });
+        });
+      }
+      if (!childParts.length) {
+        childParts.push({
+          label: meta.name,
+          score,
+          from,
+          to: null,
+        });
+      }
+      return {
+        id: pid,
+        symbol: primary ? primary.symbol : asset.symbol,
+        kind: meta.kind,
+        pillar: pid,
+        name: meta.name,
+        corr,
+        factorMove: primary ? primary.factorMove : assetMove,
+        beta: primary && betas[primary.id] != null ? betas[primary.id] : primary && primary.beta,
+        score,
+        push,
+        series: primary ? primary.series : main.series,
+        ret: primary ? primary.ret : assetRet,
+        roll: primary ? primary.roll : [],
+        from,
+        to: null,
+        trend,
+        members,
+        _childParts: childParts,
+      };
+    }).filter((f) => Number.isFinite(f.score));
+
+    const scoreMass = top.reduce((s, f) => s + Math.abs(f.score || 0), 0);
     const useContrib = scoreMass > 1e-6;
-    factors.sort((a, b) => {
+    top.sort((a, b) => {
       if (useContrib) {
         const ds = Math.abs(b.score || 0) - Math.abs(a.score || 0);
         if (ds) return ds;
       }
       return Math.abs(b.corr) - Math.abs(a.corr);
     });
-    const top = factors.slice(0, 5);
     const pcts = allocatePcts(
-      top.map((f) => (useContrib ? Math.abs(f.score || 0) : Math.abs(f.corr || 0)))
+      top.map((f) => (useContrib ? Math.abs(f.score || 0) : Math.abs(f.corr || 0) || 1))
     );
+
+    const factorSeries = [];
     top.forEach((f, i) => {
       f.weight = pcts[i] / 100;
       f.pct = pcts[i];
       f.fromIdx = f.from ? dateToSeriesIdx(main.series, f.from) : 0;
-      // 父项影响标「至今」：框体画到图最右
       f.to = null;
       f.toNow = true;
       f.toIdx = main.series.length - 1;
-      f.children = buildChildren(f, assetRet, f.ret, f.roll, f.pct).map((c) => {
-        const toNow = !c.to;
-        return Object.assign({}, c, {
+      const childPcts = allocatePcts(
+        (f._childParts || []).map((c) => Math.abs(c.score || 0) || 0.0001)
+      );
+      // 子项百分比按父项占比缩放，使加总=父项
+      const rawKids = (f._childParts || []).map((c, j) => ({
+        label: c.label,
+        pct: childPcts[j] || 0,
+        from: c.from || f.from,
+        to: null,
+        score: c.score,
+      }));
+      const kidSum = rawKids.reduce((s, c) => s + c.pct, 0) || 1;
+      f.children = rawKids.map((c) => {
+        const pct = Math.max(1, Math.round((c.pct / kidSum) * f.pct));
+        return {
+          label: c.label,
+          pct,
+          from: c.from,
+          to: null,
           fromIdx: c.from ? dateToSeriesIdx(main.series, c.from) : f.fromIdx,
-          toNow,
-          toIdx: toNow
-            ? main.series.length - 1
-            : dateToSeriesIdx(main.series, c.to),
-        });
+          toNow: true,
+          toIdx: main.series.length - 1,
+        };
       });
-      // 校正子项 toIdx
-      const childSum = f.children.reduce((s, c) => s + c.pct, 0);
+      let childSum = f.children.reduce((s, c) => s + c.pct, 0);
       if (childSum !== f.pct && f.children.length) {
         f.children[0].pct += f.pct - childSum;
+      }
+      delete f._childParts;
+      if (f.series) {
+        factorSeries.push({
+          id: f.id,
+          name: f.name,
+          series: f.series,
+          corr: f.corr,
+        });
       }
     });
 
     let markers = [];
-    if (top[0]) {
-      markers = rollingCorrFlipMarkers(
-        assetRet,
-        top[0].ret,
-        win
-      );
+    if (top[0] && top[0].ret) {
+      markers = rollingCorrFlipMarkers(assetRet, top[0].ret, win);
     }
 
     const bands = top.map((f, i) => {
@@ -718,7 +1006,6 @@ window.CyclePages.relations = (function () {
       };
     });
 
-    // 列表卡只算统计；联网/模型叙事仅在弹窗按需拉，避免宽屏 9 卡并行把 HApi/见闻堵死
     let note = null;
     if (opts && opts.withNote) {
       try {
