@@ -183,20 +183,82 @@ window.CyclePages.relations = (function () {
     return (b - a) / a;
   }
 
+  function sampleStd(arr) {
+    if (!arr || arr.length < 2) return 0;
+    let s = 0;
+    for (let i = 0; i < arr.length; i++) s += arr[i];
+    const m = s / arr.length;
+    let v = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const d = arr[i] - m;
+      v += d * d;
+    }
+    return Math.sqrt(v / (arr.length - 1));
+  }
+
   /**
-   * 该因素近期变动 × 相关正负 → 对标的的当前推升/压制
-   * +1 推升 ▲，-1 压制 ▼，0 近乎无方向
+   * 近期对该标的的推升/压制贡献：β × 因子近况涨跌
+   * β ≈ corr × σ_asset / σ_factor（同窗口日收益）
    */
-  function pushFromCorrAndMove(corr, factorMove) {
-    if (corr == null || !Number.isFinite(corr) || !Number.isFinite(factorMove)) return 0;
-    const score = corr * factorMove;
-    if (Math.abs(score) < 1e-6 || Math.abs(factorMove) < 0.0015) return 0;
-    return score > 0 ? 1 : -1;
+  function pushContribution(corr, xa, xb, factorMove) {
+    if (corr == null || !Number.isFinite(corr) || !Number.isFinite(factorMove)) {
+      return { score: 0, push: 0, beta: 0 };
+    }
+    const sa = sampleStd(xa);
+    const sf = sampleStd(xb);
+    const beta = sf > 1e-12 ? corr * (sa / sf) : corr;
+    const score = beta * factorMove;
+    let push = 0;
+    if (Math.abs(factorMove) >= 0.0015 && Math.abs(score) >= 1e-8) {
+      push = score > 0 ? 1 : -1;
+    }
+    return { score, push, beta };
   }
 
   function factorPushState(f) {
     if (f && f.push != null) return f.push;
     return f && f.corr >= 0 ? 1 : -1;
+  }
+
+  /** 把正数权重收成整数百分比，总和 100 */
+  function allocatePcts(weights) {
+    const list = (weights || []).map((w) => Math.max(0, Number(w) || 0));
+    const sum = list.reduce((s, w) => s + w, 0);
+    if (!list.length) return [];
+    if (sum <= 0) {
+      const even = Math.floor(100 / list.length);
+      const pcts = list.map(() => Math.max(1, even));
+      let diff = 100 - pcts.reduce((s, n) => s + n, 0);
+      let i = 0;
+      while (diff !== 0 && pcts.length) {
+        if (diff > 0) {
+          pcts[i % pcts.length] += 1;
+          diff -= 1;
+        } else if (pcts[i % pcts.length] > 1) {
+          pcts[i % pcts.length] -= 1;
+          diff += 1;
+        }
+        i += 1;
+        if (i > pcts.length * 30) break;
+      }
+      return pcts;
+    }
+    let pcts = list.map((w) => Math.max(1, Math.round((w / sum) * 100)));
+    let diff = 100 - pcts.reduce((s, n) => s + n, 0);
+    let pi = 0;
+    while (diff !== 0 && pcts.length) {
+      const idx = pi % pcts.length;
+      if (diff > 0) {
+        pcts[idx] += 1;
+        diff -= 1;
+      } else if (pcts[idx] > 1) {
+        pcts[idx] -= 1;
+        diff += 1;
+      }
+      pi += 1;
+      if (pi > pcts.length * 20) break;
+    }
+    return pcts;
   }
 
   function alignByDate(a, b) {
@@ -568,6 +630,7 @@ window.CyclePages.relations = (function () {
         const roll = rollingCorrSeries(assetRet, fr, win);
         const meta = influenceFromRoll(roll);
         const factorMove = seriesMove(h.series, 10);
+        const contrib = pushContribution(corr, xa, xb, factorMove);
         factors.push({
           id: f.id,
           symbol: f.symbol,
@@ -575,7 +638,9 @@ window.CyclePages.relations = (function () {
           name: factorName(f),
           corr,
           factorMove,
-          push: pushFromCorrAndMove(corr, factorMove),
+          beta: contrib.beta,
+          score: contrib.score,
+          push: contrib.push,
           series: h.series,
           ret: fr,
           roll,
@@ -588,26 +653,20 @@ window.CyclePages.relations = (function () {
         factorSeries.push({ id: f.id, name: factorName(f), series: h.series, corr });
       } catch (_) {}
     }
-    factors.sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr));
-    const top = factors.slice(0, 5);
-    const absSum = top.reduce((s, f) => s + Math.abs(f.corr), 0) || 1;
-    // 整数权重加总 100
-    const rawW = top.map((f) => Math.abs(f.corr) / absSum);
-    let pcts = rawW.map((w) => Math.max(1, Math.round(w * 100)));
-    let diff = 100 - pcts.reduce((s, n) => s + n, 0);
-    let pi = 0;
-    while (diff !== 0 && pcts.length) {
-      const idx = pi % pcts.length;
-      if (diff > 0) {
-        pcts[idx] += 1;
-        diff -= 1;
-      } else if (pcts[idx] > 1) {
-        pcts[idx] -= 1;
-        diff += 1;
+    // 优先按「近期推升/压制贡献」排序；贡献都接近 0 时回退到 |corr|
+    const scoreMass = factors.reduce((s, f) => s + Math.abs(f.score || 0), 0);
+    const useContrib = scoreMass > 1e-6;
+    factors.sort((a, b) => {
+      if (useContrib) {
+        const ds = Math.abs(b.score || 0) - Math.abs(a.score || 0);
+        if (ds) return ds;
       }
-      pi += 1;
-      if (pi > pcts.length * 20) break;
-    }
+      return Math.abs(b.corr) - Math.abs(a.corr);
+    });
+    const top = factors.slice(0, 5);
+    const pcts = allocatePcts(
+      top.map((f) => (useContrib ? Math.abs(f.score || 0) : Math.abs(f.corr || 0)))
+    );
     top.forEach((f, i) => {
       f.weight = pcts[i] / 100;
       f.pct = pcts[i];
