@@ -561,16 +561,21 @@ window.CyclePages.relations = (function () {
     top.forEach((f, i) => {
       f.weight = pcts[i] / 100;
       f.pct = pcts[i];
-      f.fromIdx = dateToSeriesIdx(main.series, f.from);
+      f.fromIdx = f.from ? dateToSeriesIdx(main.series, f.from) : 0;
+      // 父项影响标「至今」：框体画到图最右
+      f.to = null;
+      f.toNow = true;
       f.toIdx = main.series.length - 1;
-      f.children = buildChildren(f, assetRet, f.ret, f.roll, f.pct).map((c) =>
-        Object.assign({}, c, {
-          fromIdx: dateToSeriesIdx(main.series, c.from),
-          toIdx: c.to
-            ? dateToSeriesIdx(main.series, c.to)
-            : main.series.length - 1,
-        })
-      );
+      f.children = buildChildren(f, assetRet, f.ret, f.roll, f.pct).map((c) => {
+        const toNow = !c.to;
+        return Object.assign({}, c, {
+          fromIdx: c.from ? dateToSeriesIdx(main.series, c.from) : f.fromIdx,
+          toNow,
+          toIdx: toNow
+            ? main.series.length - 1
+            : dateToSeriesIdx(main.series, c.to),
+        });
+      });
       // 校正子项 toIdx
       const childSum = f.children.reduce((s, c) => s + c.pct, 0);
       if (childSum !== f.pct && f.children.length) {
@@ -594,6 +599,7 @@ window.CyclePages.relations = (function () {
         id: f.id,
         fromIdx: f.fromIdx,
         toIdx: f.toIdx,
+        toNow: !!f.toNow,
         color: tone.fill,
         border: tone.border,
         solid: tone.solid,
@@ -653,7 +659,7 @@ window.CyclePages.relations = (function () {
 
   function spanLabel(from, to) {
     const lang = window.CycleState.lang;
-    const a = fmtDotDate(from);
+    const a = from ? fmtDotDate(from) : "—";
     const b = to ? fmtDotDate(to) : lang === "en" ? "now" : "至今";
     return lang === "en" ? `${a} – ${b}` : `${a} - ${b}`;
   }
@@ -753,6 +759,7 @@ window.CyclePages.relations = (function () {
           {
             fromIdx: f.fromIdx,
             toIdx: f.toIdx,
+            toNow: f.toNow !== false,
             fill: false,
             border: parentTone.solid,
             solid: parentTone.solid,
@@ -766,6 +773,7 @@ window.CyclePages.relations = (function () {
           out.push({
             fromIdx: c.fromIdx,
             toIdx: c.toIdx,
+            toNow: !!c.toNow,
             color: tone.fill,
             fill: true,
             border: tone.solid,
@@ -782,6 +790,7 @@ window.CyclePages.relations = (function () {
         return {
           fromIdx: b.fromIdx,
           toIdx: b.toIdx,
+          toNow: b.toNow !== false,
           fill: false,
           border: tone.solid,
           solid: tone.solid,

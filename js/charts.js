@@ -838,13 +838,17 @@ window.CycleCharts = (function () {
         padL + (iw * Math.max(0, Math.min(n - 1, idx))) / Math.max(1, n - 1);
 
       (o.bands || []).forEach((b) => {
-        if (!b || b.fromIdx == null || b.toIdx == null) return;
-        const x0 = xAtIdx(Math.min(b.fromIdx, b.toIdx));
-        const x1 = xAtIdx(Math.max(b.fromIdx, b.toIdx));
+        if (!b || (b.fromIdx == null && !b.toNow)) return;
+        const fromIdx = b.fromIdx == null ? 0 : b.fromIdx;
+        // 「至今」顶到当前图最右（与最长序列终点对齐）
+        const toIdx = b.toNow ? n - 1 : b.toIdx;
+        if (toIdx == null) return;
+        const x0 = xAtIdx(Math.min(fromIdx, toIdx));
+        const x1 = xAtIdx(Math.max(fromIdx, toIdx));
         if (x1 - x0 < 1) return;
         const y0 = padT + 0.5;
-        const bw = Math.max(1, x1 - x0 - 1);
-        const bh = ih - 1;
+        const bw = Math.max(1, x1 - x0);
+        const bh = Math.max(1, ih - 1);
         if (b.fill !== false && b.color) {
           ctx.fillStyle = b.color;
           ctx.fillRect(x0, padT, x1 - x0, ih);
@@ -855,7 +859,7 @@ window.CycleCharts = (function () {
         ctx.setLineDash(
           Array.isArray(b.dash) ? b.dash : b.dashed === false ? [] : [6, 4]
         );
-        ctx.strokeRect(x0 + 0.5, y0, bw, bh);
+        ctx.strokeRect(x0 + 0.5, y0, Math.max(1, bw - 1), bh);
         ctx.setLineDash([]);
       });
 

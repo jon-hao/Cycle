@@ -1,6 +1,7 @@
 /**
  * 浏览器端大模型（WebLLM + Qwen）
- * 状态仅存内存（不写 localStorage）。
+ * 权重缓存在浏览器 Cache/IndexedDB；仅 epoch 升级或用户手动清除时删缓存。
+ * localStorage 只记：cache-epoch、autoload 开关。
  */
 window.CycleLLM = (function () {
   // 浏览器 WebGPU：偏中文宏观/金融对话（WebLLM MLC 预制）
@@ -14,6 +15,8 @@ window.CycleLLM = (function () {
   ];
   // 升到 3B：下次打开清掉旧模型缓存，强制重新下载
   const CACHE_EPOCH = "cycle-llm-v3-qwen25-3b";
+  const EPOCH_KEY = "cycle-llm-cache-epoch";
+  const AUTOLOAD_KEY = "cycle-llm-autoload";
   const LEGACY_MODELS = [
     "Qwen2.5-1.5B-Instruct-q4f16_1-MLC",
     "Qwen3-0.6B-q4f16_1-MLC",
@@ -33,7 +36,23 @@ window.CycleLLM = (function () {
   };
 
   function settings() {
-    return { model: ACTIVE_MODEL };
+    return { model: ACTIVE_MODEL, epoch: CACHE_EPOCH };
+  }
+
+  function autoloadEnabled() {
+    try {
+      const v = localStorage.getItem(AUTOLOAD_KEY);
+      // 默认开启静默加载；仅显式 "0" 关闭
+      return v !== "0";
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function setAutoload(on) {
+    try {
+      localStorage.setItem(AUTOLOAD_KEY, on ? "1" : "0");
+    } catch (_) {}
   }
 
   async function purgeLegacyCaches(webllm) {
@@ -41,7 +60,7 @@ window.CycleLLM = (function () {
     purgeOnce = (async () => {
       let prev = "";
       try {
-        prev = localStorage.getItem("cycle-llm-cache-epoch") || "";
+        prev = localStorage.getItem(EPOCH_KEY) || "";
       } catch (_) {}
       if (prev === CACHE_EPOCH) return;
       writeState({
@@ -61,7 +80,11 @@ window.CycleLLM = (function () {
           const keys = await caches.keys();
           await Promise.all(
             keys.map((k) => {
-              if (/webllm|mlc-ai|qwen2\.5-1\.5|qwen3-0\.6|llama-3\.2-1b/i.test(k)) {
+              // 只清旧模型相关缓存，保留当前 ACTIVE_MODEL 分片以便断点续传
+              if (
+                /qwen2\.5-1\.5|qwen3-0\.6|llama-3\.2-1b/i.test(k) &&
+                !new RegExp(ACTIVE_MODEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i").test(k)
+              ) {
                 return caches.delete(k);
               }
               return null;
@@ -70,10 +93,41 @@ window.CycleLLM = (function () {
         }
       } catch (_) {}
       try {
-        localStorage.setItem("cycle-llm-cache-epoch", CACHE_EPOCH);
+        localStorage.setItem(EPOCH_KEY, CACHE_EPOCH);
       } catch (_) {}
     })();
     return purgeOnce;
+  }
+
+  /** 手动清除本地模型缓存（升级或用户触发） */
+  async function clearCachedModels() {
+    engine = null;
+    loading = null;
+    try {
+      localStorage.removeItem(EPOCH_KEY);
+    } catch (_) {}
+    purgeOnce = null;
+    writeState({ status: "idle", progress: 0, text: "cleared" });
+    try {
+      const webllm = await import("https://esm.run/@mlc-ai/web-llm@0.2.79");
+      const all = [ACTIVE_MODEL].concat(LEGACY_MODELS);
+      for (const id of all) {
+        try {
+          if (typeof webllm.deleteModelAllInfoInCache === "function") {
+            await webllm.deleteModelAllInfoInCache(id);
+          }
+        } catch (_) {}
+      }
+      if (typeof caches !== "undefined" && caches.keys) {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys.map((k) =>
+            /webllm|mlc-ai|qwen|llama/i.test(k) ? caches.delete(k) : null
+          )
+        );
+      }
+    } catch (_) {}
+    return true;
   }
 
   function readState() {
@@ -186,24 +240,33 @@ window.CycleLLM = (function () {
     return loading;
   }
 
-  /** 用户点击「下载模型」 */
+  /** 用户点击 / 程序触发下载；WebLLM 会从浏览器缓存断点续传 */
   function startDownload() {
+    setAutoload(true);
     if (engine) {
       writeState({ status: "ready", progress: 1, text: "ready" });
       return Promise.resolve(engine);
     }
-    const st = readState();
-    if (st.status === "downloading" && loading) return loading;
+    if (loading) return loading;
     return ensureEngine();
   }
 
-  /** 刷新后若上次在下载中 / 已就绪，自动续上 */
-  function resumeIfNeeded() {
-    const st = readState();
-    if (st.status === "downloading" || st.status === "ready") {
-      return ensureEngine();
+  /**
+   * 进页静默加载：默认开启。
+   * 已下载的模型留在浏览器里；刷新会走缓存秒开或断点续下。
+   */
+  function autoload() {
+    if (!autoloadEnabled()) return Promise.resolve(null);
+    if (!hasWebGPU()) {
+      writeState({ status: "error", progress: 0, text: "no-webgpu" });
+      return Promise.resolve(null);
     }
-    return Promise.resolve(null);
+    return startDownload();
+  }
+
+  /** 兼容旧调用：等同静默加载 */
+  function resumeIfNeeded() {
+    return autoload();
   }
 
   function isZh(lang) {
@@ -430,7 +493,7 @@ window.CycleLLM = (function () {
   }
 
   function warmup() {
-    resumeIfNeeded();
+    autoload();
   }
 
   function ping() {
@@ -499,6 +562,10 @@ window.CycleLLM = (function () {
     hasWebGPU,
     startDownload,
     resumeIfNeeded,
+    autoload,
+    clearCachedModels,
+    setAutoload,
+    autoloadEnabled,
     onState,
     getStatus,
   };

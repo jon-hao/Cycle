@@ -29,6 +29,8 @@ window.CycleState = {
     "cycle-email",
     "cycle-relations-pins",
     "cycle-page",
+    "cycle-llm-cache-epoch",
+    "cycle-llm-autoload",
   ]);
   try {
     const drop = [];
@@ -718,7 +720,12 @@ window.CycleSelect = (function () {
     }
     applyLang();
 
-    if (window.CycleLLM && window.CycleLLM.resumeIfNeeded) {
+    // 进页静默加载 / 断点续下本地模型（已缓存则秒开）
+    if (window.CycleLLM && window.CycleLLM.autoload) {
+      Promise.resolve(window.CycleLLM.autoload()).catch((e) => {
+        console.warn("[Cycle] model autoload", e);
+      });
+    } else if (window.CycleLLM && window.CycleLLM.resumeIfNeeded) {
       window.CycleLLM.resumeIfNeeded();
     }
     paintModelFab(
