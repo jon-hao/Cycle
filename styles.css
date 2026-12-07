@@ -1620,6 +1620,36 @@ button,
   align-self: flex-start;
   background: var(--bg);
   border: 1px solid var(--line);
+  white-space: normal;
+}
+
+.agent-msg.assistant:has(.md-table) {
+  width: min(100%, 42rem);
+  max-width: min(96%, 42rem);
+}
+
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+  font-weight: 700;
 }
 
 .agent-msg.system {

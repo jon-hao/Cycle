@@ -1,6 +1,6 @@
 /**
  * Markdown → 安全 HTML（AI 分析 / Agent 回复）
- * 支持：标题、加粗/斜体、行内代码、代码块、列表、引用、链接、分隔线、段落
+ * 支持：标题、加粗/斜体、行内代码、代码块、列表、引用、链接、分隔线、表格、段落
  */
 window.CycleMD = (function () {
   function escapeHtml(s) {
@@ -51,7 +51,43 @@ window.CycleMD = (function () {
       }
     );
 
-    const lines = text.split("\n");
+    function splitCells(line) {
+      let t = String(line || "").trim();
+      if (!t.includes("|")) return null;
+      if (t.startsWith("|")) t = t.slice(1);
+      if (t.endsWith("|")) t = t.slice(0, -1);
+      const cells = t.split("|").map((c) => c.trim());
+      return cells.length >= 2 ? cells : null;
+    }
+
+    function isSepLine(line) {
+      const cells = splitCells(line);
+      if (!cells) return false;
+      return cells.every((c) => /^:?-{3,}:?$/.test(c));
+    }
+
+    function explodeTableLine(line) {
+      const re = /(\|(?:\s*:?-{3,}:?\s*\|)+)/g;
+      if (!re.test(line)) return [line];
+      const parts = [];
+      let last = 0;
+      let m;
+      const re2 = /(\|(?:\s*:?-{3,}:?\s*\|)+)/g;
+      while ((m = re2.exec(line))) {
+        const before = line.slice(last, m.index).trim();
+        if (before) parts.push(before);
+        parts.push(m[1].trim());
+        last = m.index + m[1].length;
+      }
+      const after = line.slice(last).trim();
+      if (after) parts.push(after);
+      return parts.length ? parts : [line];
+    }
+
+    const lines = [];
+    text.split("\n").forEach((line) => {
+      explodeTableLine(line).forEach((part) => lines.push(part));
+    });
     const out = [];
     let i = 0;
     let para = [];
@@ -121,6 +157,40 @@ window.CycleMD = (function () {
           i += 1;
         }
         out.push(`<blockquote class="md-quote">${inline(quote.join(" "))}</blockquote>`);
+        continue;
+      }
+
+      if (splitCells(trimmed) && i + 1 < lines.length && isSepLine(lines[i + 1])) {
+        flushPara();
+        const header = splitCells(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length) {
+          const t = lines[i].trim();
+          if (!t || isSepLine(t)) break;
+          const cells = splitCells(t);
+          if (!cells) break;
+          rows.push(cells);
+          i += 1;
+        }
+        const cols = header.length;
+        const norm = (arr) => {
+          const next = arr.slice(0, cols);
+          while (next.length < cols) next.push("");
+          return next;
+        };
+        out.push(
+          `<div class="md-table-wrap"><table class="md-table"><thead><tr>${norm(header)
+            .map((c) => `<th>${inline(c)}</th>`)
+            .join("")}</tr></thead><tbody>${rows
+            .map(
+              (r) =>
+                `<tr>${norm(r)
+                  .map((c) => `<td>${inline(c)}</td>`)
+                  .join("")}</tr>`
+            )
+            .join("")}</tbody></table></div>`
+        );
         continue;
       }
 
