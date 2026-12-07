@@ -82,6 +82,16 @@ window.CyclePages.relations = (function () {
     return /NQ=F|ES=F|YM=F|纳斯达克|标普|道琼|Nasdaq|S&P|Dow/i.test(s);
   }
 
+  function isGoldLikeAsset(asset) {
+    const s = `${asset && asset.symbol} ${asset && asset.nameZh} ${asset && asset.nameEn}`;
+    return /GC=F|SI=F|黄金|白银|Gold|Silver/i.test(s);
+  }
+
+  function isCryptoAsset(asset) {
+    const s = `${asset && asset.symbol} ${asset && asset.nameZh} ${asset && asset.nameEn}`;
+    return /BTC=F|ETH|比特币|Bitcoin/i.test(s);
+  }
+
   function factorUniverse(asset) {
     return isCnAsset(asset) ? PROXY_DEFS_CN : PROXY_DEFS;
   }
@@ -91,6 +101,8 @@ window.CyclePages.relations = (function () {
     const en = lang === "en";
     const usEq = isUsEquityAsset(asset);
     const cn = isCnAsset(asset);
+    const gold = isGoldLikeAsset(asset);
+    const crypto = isCryptoAsset(asset);
     if (pillarId === "earnings") {
       if (usEq) {
         return {
@@ -99,6 +111,22 @@ window.CyclePages.relations = (function () {
           name: en
             ? "Tech earnings & industry expansion"
             : "科技盈利与产业扩张",
+        };
+      }
+      if (gold) {
+        return {
+          id: "earnings",
+          kind: "fundamentals",
+          name: en
+            ? "Monetary premium & physical demand"
+            : "货币溢价与实物需求",
+        };
+      }
+      if (crypto) {
+        return {
+          id: "earnings",
+          kind: "fundamentals",
+          name: en ? "Adoption & network demand" : "采用率与网络需求扩张",
         };
       }
       if (cn) {
@@ -115,6 +143,15 @@ window.CyclePages.relations = (function () {
       };
     }
     if (pillarId === "valuation") {
+      if (gold) {
+        return {
+          id: "valuation",
+          kind: "rates",
+          name: en
+            ? "Real rates & liquidity"
+            : "实际利率与流动性",
+        };
+      }
       return {
         id: "valuation",
         kind: "rates",
@@ -133,10 +170,26 @@ window.CyclePages.relations = (function () {
             : "美股吸金与赢家通吃",
         };
       }
+      if (gold) {
+        return {
+          id: "flows",
+          kind: "fx",
+          name: en ? "USD & reserve allocation" : "美元与储备资产配置",
+        };
+      }
       return {
         id: "flows",
         kind: "fx",
         name: en ? "Capital flows & FX" : "资金流向与汇率结构",
+      };
+    }
+    if (gold) {
+      return {
+        id: "other",
+        kind: "sentiment",
+        name: en
+          ? "Safe-haven, geopolitics & other"
+          : "避险、地缘与其余",
       };
     }
     return {
@@ -156,6 +209,7 @@ window.CyclePages.relations = (function () {
     const en = window.CycleState.lang === "en";
     const usEq = isUsEquityAsset(asset);
     const cn = isCnAsset(asset);
+    const gold = isGoldLikeAsset(asset);
     const score = ctx.score || 0;
     const from = ctx.from;
     const period = ctx.period || "1y";
@@ -176,7 +230,29 @@ window.CyclePages.relations = (function () {
     const parts = [];
 
     if (pillarId === "earnings") {
-      if (usEq) {
+      if (gold) {
+        parts.push({
+          label: en
+            ? "Central-bank / reserve gold buying"
+            : "全球央行购金与储备需求",
+          score: resid * 0.4,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Jewelry & bar/coin physical demand"
+            : "金饰与金条金币实物需求",
+          score: resid * 0.35,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Monetary hedge vs fiat credibility"
+            : "对冲法币信用的货币溢价",
+          score: resid * 0.25,
+          from,
+        });
+      } else if (usEq) {
         parts.push({
           label: en
             ? "Big-tech earnings: cloud/software scale-up"
@@ -239,7 +315,39 @@ window.CyclePages.relations = (function () {
         });
       }
     } else if (pillarId === "valuation") {
-      if (easing) {
+      if (gold) {
+        if (easing || ratesMove <= 0) {
+          parts.push({
+            label: en
+              ? "Falling real rates raise gold’s opportunity appeal"
+              : "实际利率下行提升持有黄金的吸引力",
+            score: score * 0.6,
+            from,
+          });
+          parts.push({
+            label: en
+              ? "Easy liquidity supports non-yielding stores of value"
+              : "宽松流动性支撑无息保值资产",
+            score: score * 0.4,
+            from,
+          });
+        } else {
+          parts.push({
+            label: en
+              ? "Rising real rates compete with gold"
+              : "实际利率上行抬高持有黄金的机会成本",
+            score: score * 0.6,
+            from,
+          });
+          parts.push({
+            label: en
+              ? "Tighter liquidity weighs on speculative gold demand"
+              : "流动性收紧压制黄金投机需求",
+            score: score * 0.4,
+            from,
+          });
+        }
+      } else if (easing) {
         parts.push({
           label: en
             ? "Fed easing / lower discount rates lift multiples"
@@ -286,7 +394,27 @@ window.CyclePages.relations = (function () {
         });
       }
     } else if (pillarId === "flows") {
-      if (usEq) {
+      if (gold) {
+        parts.push({
+          label:
+            dxyMove > 0.02
+              ? en
+                ? "Strong USD usually pressures dollar gold"
+                : "美元走强通常压制以美元计价的黄金"
+              : en
+                ? "Softer USD supports dollar gold prices"
+                : "美元走弱支撑以美元计价的黄金",
+          score: score * 0.55,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Official-sector & ETF allocation shifts"
+            : "官方部门与黄金 ETF 配置迁徙",
+          score: score * 0.45,
+          from,
+        });
+      } else if (usEq) {
         if (dxyMove >= 0) {
           parts.push({
             label: en
@@ -341,6 +469,21 @@ window.CyclePages.relations = (function () {
           from,
         });
       }
+    } else if (gold) {
+      parts.push({
+        label: en
+          ? "Geopolitical safe-haven bid"
+          : "地缘冲突下的避险买盘",
+        score: score * 0.55,
+        from,
+      });
+      parts.push({
+        label: en
+          ? "Crisis/volatility spikes lift gold hedge demand"
+          : "危机与波动冲高抬升黄金对冲需求",
+        score: score * 0.45,
+        from,
+      });
     } else {
       if (vixMove < -0.05 || score > 0) {
         parts.push({
@@ -1106,10 +1249,31 @@ window.CyclePages.relations = (function () {
       if (primaryOther && p.id === primaryOther.id) return;
       scores.other += (p.score || 0) * 0.35;
     });
-    // 盈利柱 = 标的累计涨跌 − 已解释部分；铜作为基本面辅助并入
+    // 盈利/内生柱 = 标的累计涨跌 − 已解释部分；铜作为基本面辅助并入
     const explained = scores.valuation + scores.flows + scores.other;
     scores.earnings = assetMove - explained;
     if (earnSupport) scores.earnings += (earnSupport.score || 0) * 0.25;
+
+    // 避免残差吞掉一切（如黄金 30 年出现 97%/1%/1%/1%）
+    const rawMass =
+      Math.abs(scores.earnings) +
+      Math.abs(scores.valuation) +
+      Math.abs(scores.flows) +
+      Math.abs(scores.other);
+    if (rawMass > 1e-8) {
+      const priors = isUsEquityAsset(asset)
+        ? { earnings: 0.45, valuation: 0.3, flows: 0.15, other: 0.1 }
+        : isGoldLikeAsset(asset)
+          ? { earnings: 0.28, valuation: 0.32, flows: 0.22, other: 0.18 }
+          : { earnings: 0.35, valuation: 0.25, flows: 0.2, other: 0.2 };
+      PILLAR_ORDER.forEach((pid) => {
+        const model = Math.abs(scores[pid] || 0);
+        const prior = priors[pid] * rawMass;
+        const blended = 0.72 * model + 0.28 * prior;
+        const sign = (scores[pid] || 0) >= 0 ? 1 : -1;
+        scores[pid] = sign * blended;
+      });
+    }
 
     // 各柱贡献趋向：周期前半 vs 后半的 |贡献|，不再沿用代理相关强度
     const assetHalves = halfPeriodReturns(main.series);
@@ -1210,6 +1374,13 @@ window.CyclePages.relations = (function () {
           to: null,
         });
       }
+      // 影响时段：优先用代理滚动相关窗口；否则用周期后半，避免四条色带铺满整图
+      let bandFrom = from;
+      if (primary && primary.from) bandFrom = primary.from;
+      else if (main.series.length > 4) {
+        const mid = main.series[Math.floor(main.series.length / 2)];
+        if (mid && mid.d) bandFrom = mid.d;
+      }
       return {
         id: pid,
         symbol: asset.symbol,
@@ -1221,10 +1392,10 @@ window.CyclePages.relations = (function () {
         beta: primary && betas[primary.id] != null ? betas[primary.id] : primary && primary.beta,
         score,
         push,
-        series: main.series,
+        series: null,
         ret: primary ? primary.ret : assetRet,
         roll: primary ? primary.roll : [],
-        from,
+        from: bandFrom,
         to: null,
         trend,
         _childParts: childParts,
@@ -1244,7 +1415,6 @@ window.CyclePages.relations = (function () {
       top.map((f) => (useContrib ? Math.abs(f.score || 0) : Math.abs(f.corr || 0) || 1))
     );
 
-    const factorSeries = [];
     top.forEach((f, i) => {
       f.weight = pcts[i] / 100;
       f.pct = pcts[i];
@@ -1255,7 +1425,6 @@ window.CyclePages.relations = (function () {
       const childPcts = allocatePcts(
         (f._childParts || []).map((c) => Math.abs(c.score || 0) || 0.0001)
       );
-      // 子项百分比按父项占比缩放，使加总=父项
       const rawKids = (f._childParts || []).map((c, j) => ({
         label: c.label,
         pct: childPcts[j] || 0,
@@ -1281,13 +1450,7 @@ window.CyclePages.relations = (function () {
         f.children[0].pct += f.pct - childSum;
       }
       delete f._childParts;
-      // 不把 VIX/黄金/美债等代理价格线叠进图例，只保留叙事色带
     });
-
-    let markers = [];
-    if (top[0] && top[0].ret) {
-      markers = rollingCorrFlipMarkers(assetRet, top[0].ret, win);
-    }
 
     const bands = top.map((f, i) => {
       const tone = bandTone(i);
@@ -1322,8 +1485,8 @@ window.CyclePages.relations = (function () {
       asset,
       series: main.series,
       factors: top,
-      factorSeries,
-      markers,
+      factorSeries: [],
+      markers: [],
       bands,
       note,
       name: main.name || assetName(asset),
@@ -1468,56 +1631,26 @@ window.CyclePages.relations = (function () {
 
     function activeBands() {
       const factors = current.factors || [];
-      if (expandedId) {
-        const f = factors.find((x) => x.id === expandedId);
-        if (!f) return [];
-        const parentTone = bandTone(
-          f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
-        );
-        const out = [
-          {
-            fromIdx: f.fromIdx,
-            toIdx: f.toIdx,
-            toNow: f.toNow !== false,
-            fill: false,
-            border: parentTone.solid,
-            solid: parentTone.solid,
-            dash: [7, 4],
-            lineWidth: 2,
-            label: f.name,
-          },
-        ];
-        (f.children || []).forEach((c, i) => {
-          const tone = bandTone(i);
-          out.push({
-            fromIdx: c.fromIdx,
-            toIdx: c.toIdx,
-            toNow: !!c.toNow,
-            color: tone.fill,
-            fill: true,
-            border: tone.solid,
-            solid: tone.solid,
-            dash: [5, 3],
-            lineWidth: 1.8,
-            label: c.label,
-          });
-        });
-        return out;
-      }
-      return (current.bands || []).map((b, i) => {
-        const tone = bandTone(b.bandIndex != null ? b.bandIndex : i);
-        return {
-          fromIdx: b.fromIdx,
-          toIdx: b.toIdx,
-          toNow: b.toNow !== false,
+      // 默认不叠四条满屏虚线框；仅展开某一驱动时画该柱色带
+      if (!expandedId) return [];
+      const f = factors.find((x) => x.id === expandedId);
+      if (!f) return [];
+      const parentTone = bandTone(
+        f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
+      );
+      return [
+        {
+          fromIdx: f.fromIdx,
+          toIdx: f.toIdx,
+          toNow: f.toNow !== false,
           fill: false,
-          border: tone.solid,
-          solid: tone.solid,
+          border: parentTone.solid,
+          solid: parentTone.solid,
           dash: [7, 4],
-          lineWidth: 1.8,
-          label: b.label,
-        };
-      });
+          lineWidth: 2,
+          label: f.name,
+        },
+      ];
     }
 
     function driversHtml() {
@@ -1540,9 +1673,6 @@ window.CyclePages.relations = (function () {
               <span class="rel-kid-idx">${i + 1}.</span>
               <span class="rel-kid-lab">${escapeHtml(c.label)}</span>
               <span class="rel-kid-pct">${c.pct}%</span>
-              <span class="rel-kid-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
-                    spanLabel(c.from, c.to)
-                  )}</span>
             </li>`;
                 })
                 .join("")
@@ -1564,7 +1694,6 @@ window.CyclePages.relations = (function () {
                   pushLabel
                 )}">${pushArrow}</span>
                 <span class="rel-driver-name">${escapeHtml(f.name)}</span>
-                ${kindTagHtml(f.kind)}
                 <span class="rel-pct">${f.pct}%</span>
                 <span class="rel-chev" aria-hidden="true">${open ? "▾" : "▸"}</span>
               </span>
@@ -1572,9 +1701,6 @@ window.CyclePages.relations = (function () {
                 <span class="rel-trend" data-trend="${f.trend || 0}">${
                   (f.trend || 0) > 0 ? "↗" : (f.trend || 0) < 0 ? "↘" : "→"
                 } ${escapeHtml(trendLabel(f.trend || 0))}</span>
-                <span class="rel-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
-                  spanLabel(f.from, f.to)
-                )}</span>
               </span>
             </button>
             ${
@@ -1619,19 +1745,13 @@ window.CyclePages.relations = (function () {
           color: "#2563eb",
           points: current.series,
         },
-      ].concat(
-        (current.factors || []).slice(0, 3).map((f, i) => ({
-          label: f.name,
-          color: relSeriesColor(i),
-          points: f.series,
-        }))
-      );
+      ];
       const canvas = document.getElementById("relDetailChart");
       if (!canvas) return;
       if (chartCtl && chartCtl.destroy) chartCtl.destroy();
       chartCtl = window.CycleCharts.multiLineChart(canvas, seriesList, {
-        normalize: true,
-        markers: current.markers || [],
+        normalize: false,
+        markers: [],
         bands: activeBands(),
         xTicks: 6,
         legend: false,
@@ -1673,13 +1793,12 @@ window.CyclePages.relations = (function () {
           color: "#2563eb",
           points: current.series,
         },
-      ].concat(
-        (current.factors || []).slice(0, 3).map((f, i) => ({
-          label: f.name,
-          color: relSeriesColor(i),
-          points: f.series,
-        }))
-      );
+      ];
+      const noteHtml = current.note
+        ? `<div class="rel-ai-note"><div class="card-label">${escapeHtml(
+            window.t("relationsAiLabel")
+          )}</div><p>${escapeHtml(current.note)}</p></div>`
+        : "";
 
       window.CycleUI.openModal(`
         <div class="sheet-head">
@@ -1691,8 +1810,8 @@ window.CyclePages.relations = (function () {
           <div class="sq-select rel-period-select" id="relPeriodSelect" data-value="${period}"></div>
         </div>
         ${legendHtml(seriesList)}
-        ${bandLegendHtml(current.bands)}
         <canvas class="chart rel-detail-chart" id="relDetailChart" height="320"></canvas>
+        ${noteHtml}
         <div class="rel-detail-factors" id="relDetailFactors">
           <h3 class="card-label">${window.t("relationsFactors")}</h3>
           <p class="tiny muted rel-expand-hint">${window.t("relationsExpandHint")}</p>

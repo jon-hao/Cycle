@@ -2883,6 +2883,25 @@ form.login-card[hidden] {
   margin-top: 14px;
 }
 
+.rel-ai-note {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 6%, transparent);
+}
+
+.rel-ai-note .card-label {
+  margin-bottom: 4px;
+}
+
+.rel-ai-note p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
 .rel-expand-hint {
   margin: 4px 0 10px;
 }
