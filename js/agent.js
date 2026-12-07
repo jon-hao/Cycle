@@ -24,7 +24,23 @@ window.CycleAgent = (function () {
           .replace(/>/g, "&gt;");
   }
 
+  function pendingLabel(stage, lang) {
+    const en = lang === "en";
+    const tw = lang === "zh-TW";
+    if (stage === "search") {
+      return en ? "Searching network" : tw ? "聯網檢索中" : "联网检索中";
+    }
+    if (stage === "quote") {
+      return en ? "Fetching live quotes" : tw ? "拉取即時行情中" : "拉取即时行情中";
+    }
+    return en ? "Thinking" : tw ? "思考中" : "思考中";
+  }
+
   function formatMsg(m) {
+    if (m && m.pending) {
+      const lang = (window.CycleState && window.CycleState.lang) || "zh";
+      return `<span class="agent-pending" data-stage="${escapeHtml(m.pending)}"><span class="agent-pending-dot" aria-hidden="true"></span><span class="agent-pending-text">${escapeHtml(pendingLabel(m.pending, lang))}</span><span class="agent-pending-ellipsis" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+    }
     if (m.role === "assistant" && window.CycleMD) {
       return window.CycleMD.render(m.content);
     }
@@ -363,10 +379,10 @@ window.CycleAgent = (function () {
       const statusLine = modelStatusLine();
       const bodyHtml = msgs.length
         ? msgs
-            .map(
-              (m) =>
-                `<div class="agent-msg ${escapeHtml(m.role)}">${formatMsg(m)}</div>`
-            )
+            .map((m) => {
+              const klass = `${escapeHtml(m.role)}${m.pending ? " is-pending" : ""}`;
+              return `<div class="agent-msg ${klass}">${formatMsg(m)}</div>`;
+            })
             .join("")
         : `<div class="agent-msg system">${escapeHtml(
             statusLine || window.t("agentEmpty")
@@ -430,11 +446,21 @@ window.CycleAgent = (function () {
         busy = true;
         const priorAssistant = [...msgs]
           .reverse()
-          .find((m) => m.role === "assistant" && m.content && m.content !== "…");
+          .find((m) => m.role === "assistant" && !m.pending && m.content);
+        const setPending = (stage) => {
+          msgs[msgs.length - 1] = {
+            role: "assistant",
+            pending: stage,
+            content: pendingLabel(stage, window.CycleState.lang),
+            at: Date.now(),
+          };
+          save(msgs);
+          paint();
+        };
         msgs.push({ role: "user", content: q, at: Date.now() });
         save(msgs);
         paint();
-        msgs.push({ role: "assistant", content: "…", at: Date.now() });
+        msgs.push({ role: "assistant", pending: "thinking", content: "", at: Date.now() });
         save(msgs);
         paint();
 
@@ -447,6 +473,7 @@ window.CycleAgent = (function () {
           if (isPriceQuestion(q) || resolveQuoteSymbols(q).length) {
             const syms = resolveQuoteSymbols(q);
             if (syms.length) {
+              setPending("quote");
               const quotes = await fetchLiveQuotes(syms);
               quoteFacts = formatQuoteFacts(quotes, lang);
               quoteReply = formatQuoteReply(quotes, lang);
