@@ -883,9 +883,6 @@ window.CyclePages.relations = (function () {
         .map((f) => {
           const open = expandedId === f.id;
           const push = factorPushState(f);
-          const parentTone = bandTone(
-            f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
-          );
           const kids = open
             ? (f.children || [])
                 .map((c, i) => {
@@ -920,9 +917,6 @@ window.CyclePages.relations = (function () {
                 <span class="rel-arrow" title="${escapeHtml(pushLabel)}" aria-label="${escapeHtml(
                   pushLabel
                 )}">${pushArrow}</span>
-                <span class="rel-band-swatch" style="border-color:${escapeHtml(
-                  parentTone.solid
-                )}" aria-hidden="true"></span>
                 <span class="rel-driver-name">${escapeHtml(f.name)}</span>
                 ${kindTagHtml(f.kind)}
                 <span class="rel-pct">${f.pct}%</span>
