@@ -173,13 +173,12 @@ window.CyclePages.relations = (function () {
     return out;
   }
 
-  /** 近 lookback 根 K 线的涨跌幅；用于「当前在推升/压制」 */
-  function seriesMove(series, lookback) {
+  /** 所选周期内首尾涨跌幅（该段累计变动） */
+  function periodReturn(series) {
     if (!series || series.length < 2) return 0;
-    const n = Math.min(Math.max(2, lookback || 10), series.length - 1);
-    const a = series[series.length - 1 - n].v;
+    const a = series[0].v;
     const b = series[series.length - 1].v;
-    if (a == null || b == null || !a) return 0;
+    if (a == null || b == null || !Number.isFinite(a) || !a) return 0;
     return (b - a) / a;
   }
 
@@ -197,19 +196,20 @@ window.CyclePages.relations = (function () {
   }
 
   /**
-   * 近期对该标的的推升/压制贡献：β × 因子近况涨跌
+   * 该周期内对标的累计收益的助力/拖累：β × 因子同期累计涨跌
    * β ≈ corr × σ_asset / σ_factor（同窗口日收益）
+   * score>0 助力上涨(▲)，score<0 拖累下行(▼)
    */
-  function pushContribution(corr, xa, xb, factorMove) {
-    if (corr == null || !Number.isFinite(corr) || !Number.isFinite(factorMove)) {
+  function periodContribution(corr, xa, xb, factorPeriodMove) {
+    if (corr == null || !Number.isFinite(corr) || !Number.isFinite(factorPeriodMove)) {
       return { score: 0, push: 0, beta: 0 };
     }
     const sa = sampleStd(xa);
     const sf = sampleStd(xb);
     const beta = sf > 1e-12 ? corr * (sa / sf) : corr;
-    const score = beta * factorMove;
+    const score = beta * factorPeriodMove;
     let push = 0;
-    if (Math.abs(factorMove) >= 0.0015 && Math.abs(score) >= 1e-8) {
+    if (Math.abs(factorPeriodMove) >= 0.002 && Math.abs(score) >= 1e-8) {
       push = score > 0 ? 1 : -1;
     }
     return { score, push, beta };
@@ -629,8 +629,8 @@ window.CyclePages.relations = (function () {
         if (corr == null) continue;
         const roll = rollingCorrSeries(assetRet, fr, win);
         const meta = influenceFromRoll(roll);
-        const factorMove = seriesMove(h.series, 10);
-        const contrib = pushContribution(corr, xa, xb, factorMove);
+        const factorMove = periodReturn(h.series);
+        const contrib = periodContribution(corr, xa, xb, factorMove);
         factors.push({
           id: f.id,
           symbol: f.symbol,
@@ -653,7 +653,7 @@ window.CyclePages.relations = (function () {
         factorSeries.push({ id: f.id, name: factorName(f), series: h.series, corr });
       } catch (_) {}
     }
-    // 优先按「近期推升/压制贡献」排序；贡献都接近 0 时回退到 |corr|
+    // 按「该周期累计助力/拖累贡献」排序；贡献都接近 0 时回退到 |corr|
     const scoreMass = factors.reduce((s, f) => s + Math.abs(f.score || 0), 0);
     const useContrib = scoreMass > 1e-6;
     factors.sort((a, b) => {
