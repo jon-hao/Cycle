@@ -148,71 +148,243 @@ window.CyclePages.relations = (function () {
     };
   }
 
-  /** 子关系只用叙事名，不暴露 VIX/黄金/美债等代理标的 */
-  function pillarChildStories(asset, pillarId, score, residScore, supportScore, from) {
+  /**
+   * 子关系：具体叙事（大科技盈利、美联储降息等），不暴露代理代码名
+   * ctx: score/resid/support/from/period/assetMove + 各代理同期涨跌
+   */
+  function pillarChildStories(asset, pillarId, ctx) {
     const en = window.CycleState.lang === "en";
     const usEq = isUsEquityAsset(asset);
+    const cn = isCnAsset(asset);
+    const score = ctx.score || 0;
+    const from = ctx.from;
+    const period = ctx.period || "1y";
+    const longWin = period === "10y" || period === "30y";
+    const ratesMove = ctx.ratesMove || 0; // 收益率涨=紧缩压力
+    const zbMove = ctx.zbMove || 0; // 债牛=宽松
+    const dxyMove = ctx.dxyMove || 0;
+    const vixMove = ctx.vixMove || 0;
+    const clMove = ctx.clMove || 0;
+    const gcMove = ctx.gcMove || 0;
+    const resid = ctx.residScore != null ? ctx.residScore : score;
+    const support = ctx.supportScore || 0;
+    const lateEarn = ctx.halfLateEarn || 0;
+    const earlyEarn = ctx.halfEarlyEarn || 0;
+    const easing =
+      ratesMove < -0.03 || zbMove > 0.04 || (score > 0 && ratesMove <= 0);
+    const tightening = ratesMove > 0.03 || (zbMove < -0.04 && ratesMove > 0);
     const parts = [];
+
     if (pillarId === "earnings") {
-      parts.push({
-        label: usEq
-          ? en
-            ? "Internet → cloud/software → semis/AI earnings"
-            : "互联网→云/软件→半导体/AI 盈利扩张"
-          : en
-            ? "Core earnings & industry expansion"
-            : "核心盈利与产业扩张",
-        score: residScore != null ? residScore : score,
-        from,
-      });
-      if (supportScore && Math.abs(supportScore) > 1e-10) {
+      if (usEq) {
         parts.push({
-          label: en ? "Global growth transmission" : "全球增长与需求传导",
-          score: supportScore,
+          label: en
+            ? "Big-tech earnings: cloud/software scale-up"
+            : "大科技盈利扩张（云与软件变现）",
+          score: resid * (longWin ? 0.45 : 0.55),
+          from,
+        });
+        parts.push({
+          label: en
+            ? longWin
+              ? "Semis & AI capex/monetization wave"
+              : "AI/semis earnings re-acceleration"
+            : longWin
+              ? "半导体与 AI 资本开支/盈利兑现"
+              : "大科技 AI/算力盈利加速",
+          score: resid * (longWin ? 0.35 : 0.45),
+          from,
+        });
+        if (longWin || Math.abs(lateEarn) > Math.abs(earlyEarn) * 1.15) {
+          parts.push({
+            label: en
+              ? "Internet-to-mobile platform cash-flow compounding"
+              : "互联网到移动平台的自由现金流复利",
+            score: resid * 0.2,
+            from,
+          });
+        }
+      } else if (cn) {
+        parts.push({
+          label: en
+            ? "Listed earnings & sector expansion"
+            : "上市公司盈利与行业景气扩张",
+          score: resid * 0.7,
+          from,
+        });
+        parts.push({
+          label: en ? "Policy-supported growth sectors" : "政策支持下的成长板块盈利",
+          score: resid * 0.3,
+          from,
+        });
+      } else {
+        parts.push({
+          label: en ? "Core earnings expansion" : "核心盈利扩张",
+          score: resid * 0.7,
+          from,
+        });
+        parts.push({
+          label: en ? "Industry mix upgrade" : "产业结构升级带来的盈利弹性",
+          score: resid * 0.3,
+          from,
+        });
+      }
+      if (Math.abs(support) > 1e-10) {
+        parts.push({
+          label: en
+            ? "Global demand / industrial cycle tailwind"
+            : "全球需求与工业周期顺风",
+          score: support,
           from,
         });
       }
     } else if (pillarId === "valuation") {
-      parts.push({
-        label: en ? "Discount-rate / liquidity regime" : "贴现率与流动性环境",
-        score: score * 0.65,
-        from,
-      });
-      parts.push({
-        label: en ? "Multiple expansion from easing path" : "宽松路径下的估值抬升",
-        score: score * 0.35,
-        from,
-      });
+      if (easing) {
+        parts.push({
+          label: en
+            ? "Fed easing / lower discount rates lift multiples"
+            : "美联储降息与贴现率下行抬估值",
+          score: score * 0.55,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "QE/abundant liquidity supports duration assets"
+            : "量化宽松/充裕流动性支撑长久期资产",
+          score: score * 0.45,
+          from,
+        });
+      } else if (tightening) {
+        parts.push({
+          label: en
+            ? "Fed hiking raises discount rates, compresses multiples"
+            : "美联储加息抬升贴现率、压缩估值",
+          score: score * 0.6,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Liquidity withdrawal pressures growth multiples"
+            : "流动性回收压制成长股估值",
+          score: score * 0.4,
+          from,
+        });
+      } else {
+        parts.push({
+          label: en
+            ? "Rates/liquidity regime reshapes equity multiples"
+            : "利率与流动性环境重估股债估值",
+          score: score * 0.6,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Risk-free rate path vs growth duration"
+            : "无风险利率路径与成长久期博弈",
+          score: score * 0.4,
+          from,
+        });
+      }
     } else if (pillarId === "flows") {
-      parts.push({
-        label: usEq
-          ? en
-            ? "Global capital into US megacaps"
-            : "全球资本流向美股龙头"
-          : en
-            ? "Cross-border capital & FX absorption"
-            : "跨境资金与汇率虹吸",
-        score: score * 0.6,
-        from,
-      });
-      parts.push({
-        label: en ? "Passive flows & winner-take-most" : "被动资金与赢家通吃",
-        score: score * 0.4,
-        from,
-      });
+      if (usEq) {
+        if (dxyMove >= 0) {
+          parts.push({
+            label: en
+              ? "Global capital still concentrates in US megacaps"
+              : "全球资金持续集中流入美股龙头",
+            score: score * 0.55,
+            from,
+          });
+        } else {
+          parts.push({
+            label: en
+              ? "Softer USD helps risk appetite into US equities"
+              : "美元走弱助力风险偏好回流美股",
+            score: score * 0.55,
+            from,
+          });
+        }
+        parts.push({
+          label: en
+            ? "Passive/indexation amplifies winner-take-most"
+            : "被动指数化放大赢家通吃",
+          score: score * 0.45,
+          from,
+        });
+      } else if (cn) {
+        parts.push({
+          label:
+            dxyMove > 0.02
+              ? en
+                ? "Strong USD drains EM/CN risk capital"
+                : "美元走强抽离中资风险资本"
+              : en
+                ? "FX/relief supports inbound risk capital"
+                : "汇率缓和支撑风险资本回流",
+          score: score * 0.55,
+          from,
+        });
+        parts.push({
+          label: en ? "Northbound / allocation rotation" : "北向与配置资金切換",
+          score: score * 0.45,
+          from,
+        });
+      } else {
+        parts.push({
+          label: en ? "Cross-border allocation shifts" : "跨境资产配置迁徙",
+          score: score * 0.55,
+          from,
+        });
+        parts.push({
+          label: en ? "FX channel amplifies flows" : "汇率渠道放大资金进出",
+          score: score * 0.45,
+          from,
+        });
+      }
     } else {
-      parts.push({
-        label: en ? "Risk appetite / crisis & recovery swings" : "风险偏好与危机修复波段",
-        score: score * 0.55,
-        from,
-      });
-      parts.push({
-        label: en ? "Geo/commodity & policy residual" : "地缘商品与政策残余",
-        score: score * 0.45,
-        from,
-      });
+      if (vixMove < -0.05 || score > 0) {
+        parts.push({
+          label: en
+            ? "Post-shock risk-appetite repair"
+            : "危机后风险偏好修复",
+          score: score * 0.5,
+          from,
+        });
+      } else {
+        parts.push({
+          label: en
+            ? "Risk-off / volatility spikes cut risk assets"
+            : "避险升温与波动冲高压制风险资产",
+          score: score * 0.5,
+          from,
+        });
+      }
+      if (clMove > 0.08 || gcMove > 0.08) {
+        parts.push({
+          label: en
+            ? "Geo/energy shock premium disturbs equities"
+            : "地缘与能源冲击溢价扰动股市",
+          score: score * 0.3,
+          from,
+        });
+        parts.push({
+          label: en
+            ? "Fiscal/policy residual around stress episodes"
+            : "压力期财政与政策残余影响",
+          score: score * 0.2,
+          from,
+        });
+      } else {
+        parts.push({
+          label: en
+            ? "Geo/commodity & policy residual swings"
+            : "地缘商品与政策残余波段",
+          score: score * 0.5,
+          from,
+        });
+      }
     }
-    return parts.filter((p) => Number.isFinite(p.score));
+    return parts.filter((p) => Number.isFinite(p.score) && Math.abs(p.score) > 1e-12);
   }
 
   const DEFAULTS = [
@@ -1010,14 +1182,26 @@ window.CyclePages.relations = (function () {
       const trend = contributionTrend(hs.early, hs.late);
       const resid = assetMove - explained;
       const supportScore = earnSupport ? (earnSupport.score || 0) * 0.25 : 0;
-      const childParts = pillarChildStories(
-        asset,
-        pid,
+      const findMove = (id) => {
+        const p = proxies.find((x) => x.id === id);
+        return p ? p.factorMove || 0 : 0;
+      };
+      const childParts = pillarChildStories(asset, pid, {
         score,
-        resid,
+        residScore: resid,
         supportScore,
-        from
-      );
+        from,
+        period,
+        assetMove,
+        ratesMove: findMove("tnx"),
+        zbMove: findMove("zb"),
+        dxyMove: findMove("dxy"),
+        vixMove: findMove("vix"),
+        clMove: findMove("cl"),
+        gcMove: findMove("gc"),
+        halfEarlyEarn: (halfScores.earnings && halfScores.earnings.early) || 0,
+        halfLateEarn: (halfScores.earnings && halfScores.earnings.late) || 0,
+      });
       if (!childParts.length) {
         childParts.push({
           label: meta.name,
