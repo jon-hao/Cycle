@@ -1629,6 +1629,66 @@ button,
   background: transparent;
 }
 
+.agent-msg.assistant.is-pending {
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line));
+}
+
+.agent-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 35%, transparent);
+  animation: agentPulse 1.2s ease-out infinite;
+  flex-shrink: 0;
+}
+
+.agent-pending-text {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.agent-pending-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.agent-pending-ellipsis i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.28;
+  animation: agentDots 1s infinite ease-in-out;
+}
+
+.agent-pending-ellipsis i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.agent-pending-ellipsis i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes agentDots {
+  0%, 80%, 100% { opacity: 0.22; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-1px); }
+}
+
+@keyframes agentPulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 28%, transparent); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
 .agent-foot {
   display: flex;
   align-items: center;
