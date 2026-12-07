@@ -163,17 +163,29 @@ window.CycleMD = (function () {
       if (splitCells(trimmed) && i + 1 < lines.length && isSepLine(lines[i + 1])) {
         flushPara();
         const header = splitCells(trimmed);
+        const cols = header.length;
         i += 2;
         const rows = [];
+        const pending = [];
+        const looseCells = (line) => {
+          let s = String(line || "").trim();
+          if (!s.includes("|")) return null;
+          if (s.startsWith("|")) s = s.slice(1);
+          if (s.endsWith("|")) s = s.slice(0, -1);
+          return s.split("|").map((c) => c.trim());
+        };
         while (i < lines.length) {
           const t = lines[i].trim();
-          if (!t || isSepLine(t)) break;
-          const cells = splitCells(t);
-          if (!cells) break;
-          rows.push(cells);
+          if (!t || isSepLine(t) || !t.includes("|")) break;
+          pending.push(...looseCells(t));
+          while (pending.length >= cols) rows.push(pending.splice(0, cols));
           i += 1;
         }
-        const cols = header.length;
+        if (pending.length) {
+          const t = i < lines.length ? lines[i].trim() : "";
+          if (t && !t.includes("|") && !isSepLine(t)) lines.splice(i, 0, pending.join(" "));
+          else rows.push(pending.splice(0, cols));
+        }
         const norm = (arr) => {
           const next = arr.slice(0, cols);
           while (next.length < cols) next.push("");
