@@ -744,7 +744,7 @@ window.CycleAPI = (function () {
       let lastErr = null;
       for (let i = 0; i < 2; i++) {
         try {
-          const d = await hapi("news", {}, { timeout: 55000 });
+          const d = await hapi("news", {}, { timeout: 22000 });
           if (d && d.error) {
             throw new Error(String(d.error));
           }

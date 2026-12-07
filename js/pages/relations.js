@@ -500,7 +500,22 @@ window.CyclePages.relations = (function () {
     return null;
   }
 
-  async function analyzeAsset(asset) {
+  async function mapPool(items, limit, worker) {
+    const list = Array.isArray(items) ? items : [];
+    const out = new Array(list.length);
+    let cursor = 0;
+    async function run() {
+      while (cursor < list.length) {
+        const idx = cursor++;
+        out[idx] = await worker(list[idx], idx);
+      }
+    }
+    const n = Math.max(1, Math.min(limit || 2, list.length || 1));
+    await Promise.all(Array.from({ length: n }, () => run()));
+    return out;
+  }
+
+  async function analyzeAsset(asset, opts) {
     const period = asset.period || "1y";
     const main = await history(asset.symbol, period);
     if (!main || !main.series || main.series.length < 10) {
@@ -609,7 +624,18 @@ window.CyclePages.relations = (function () {
       };
     });
 
-    const note = await qualitativeNote(asset, top, period);
+    // 列表卡只算统计；联网/模型叙事仅在弹窗按需拉，避免宽屏 9 卡并行把 HApi/见闻堵死
+    let note = null;
+    if (opts && opts.withNote) {
+      try {
+        note = await Promise.race([
+          qualitativeNote(asset, top, period),
+          new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+        ]);
+      } catch (_) {
+        note = null;
+      }
+    }
 
     return {
       asset,
@@ -878,7 +904,7 @@ window.CyclePages.relations = (function () {
         if (hint) hint.textContent = window.t("relationsLoading");
       }
       try {
-        current = await analyzeAsset(asset);
+        current = await analyzeAsset(asset, { withNote: true });
         if (typeof onPeriodChange === "function") onPeriodChange(asset, current);
         paintModal();
       } catch (_) {
@@ -1265,15 +1291,28 @@ window.CyclePages.relations = (function () {
         .join("");
 
       const analyses = {};
-      await Promise.all(
-        pins.map(async (a) => {
+      // 先预热公共因子，避免多卡并行重复打爆 HApi
+      try {
+        const period = "1y";
+        const shared = factorUniverse(pins[0] || null);
+        await mapPool(shared, 3, async (f) => {
           try {
-            analyses[a.symbol] = await analyzeAsset(a);
-          } catch (e) {
-            analyses[a.symbol] = { asset: a, series: [], factors: [], note: String(e.message || e) };
-          }
-        })
-      );
+            await history(f.symbol, period);
+          } catch (_) {}
+        });
+      } catch (_) {}
+      await mapPool(pins, 2, async (a) => {
+        try {
+          analyses[a.symbol] = await analyzeAsset(a, { withNote: false });
+        } catch (e) {
+          analyses[a.symbol] = {
+            asset: a,
+            series: [],
+            factors: [],
+            note: String(e && e.message ? e.message : e),
+          };
+        }
+      });
       if (seq !== renderSeq) return;
       const panel = root.querySelector(".rel-panel");
       if (panel) {

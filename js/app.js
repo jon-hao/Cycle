@@ -505,27 +505,32 @@ window.CycleSelect = (function () {
       relations: document.getElementById("pane-relations"),
       insight: document.getElementById("pane-insight"),
     };
-    await Promise.all(
-      VALID_PAGES.map(async (page) => {
-        const view = window.CyclePages[page];
-        const pane = panes[page];
-        if (!view || !view.render || !pane) return;
-        try {
-          await view.render(pane, opts || {});
-        } catch (e) {
-          console.warn("[Cycle] wide pane", page, e);
-          const msg = String(e && e.message ? e.message : e);
-          pane.innerHTML = `<button type="button" class="empty empty-retry" data-page-retry="${page}">${window.t(
-            "loadError"
-          )}<br/><span class="tiny">${msg
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")}</span></button>`;
-        } finally {
-          pane.classList.remove("page-loading");
-        }
-      })
-    );
+    // 先见闻/数据，关系稍后半拍，降低同域并发把 news 挤掉的概率
+    const runPane = async (page, delayMs) => {
+      const view = window.CyclePages[page];
+      const pane = panes[page];
+      if (!view || !view.render || !pane) return;
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      try {
+        await view.render(pane, opts || {});
+      } catch (e) {
+        console.warn("[Cycle] wide pane", page, e);
+        const msg = String(e && e.message ? e.message : e);
+        pane.innerHTML = `<button type="button" class="empty empty-retry" data-page-retry="${page}">${window.t(
+          "loadError"
+        )}<br/><span class="tiny">${msg
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")}</span></button>`;
+      } finally {
+        pane.classList.remove("page-loading");
+      }
+    };
+    await Promise.all([
+      runPane("data", 0),
+      runPane("insight", 0),
+      runPane("relations", 120),
+    ]);
     els.main.querySelectorAll("[data-page-retry]").forEach((btn) => {
       btn.addEventListener("click", () => renderPage(false, { force: true }));
     });
@@ -720,13 +725,20 @@ window.CycleSelect = (function () {
     }
     applyLang();
 
-    // 进页静默加载 / 断点续下本地模型（已缓存则秒开）
-    if (window.CycleLLM && window.CycleLLM.autoload) {
-      Promise.resolve(window.CycleLLM.autoload()).catch((e) => {
-        console.warn("[Cycle] model autoload", e);
-      });
-    } else if (window.CycleLLM && window.CycleLLM.resumeIfNeeded) {
-      window.CycleLLM.resumeIfNeeded();
+    // 进页稍后静默加载模型，避免和首屏 HApi（关系/见闻）抢连接
+    const bootModel = () => {
+      if (window.CycleLLM && window.CycleLLM.autoload) {
+        Promise.resolve(window.CycleLLM.autoload()).catch((e) => {
+          console.warn("[Cycle] model autoload", e);
+        });
+      } else if (window.CycleLLM && window.CycleLLM.resumeIfNeeded) {
+        window.CycleLLM.resumeIfNeeded();
+      }
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(bootModel, { timeout: 2500 });
+    } else {
+      setTimeout(bootModel, 1500);
     }
     paintModelFab(
       window.CycleLLM && window.CycleLLM.getStatus
