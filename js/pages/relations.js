@@ -173,6 +173,32 @@ window.CyclePages.relations = (function () {
     return out;
   }
 
+  /** 近 lookback 根 K 线的涨跌幅；用于「当前在推升/压制」 */
+  function seriesMove(series, lookback) {
+    if (!series || series.length < 2) return 0;
+    const n = Math.min(Math.max(2, lookback || 10), series.length - 1);
+    const a = series[series.length - 1 - n].v;
+    const b = series[series.length - 1].v;
+    if (a == null || b == null || !a) return 0;
+    return (b - a) / a;
+  }
+
+  /**
+   * 该因素近期变动 × 相关正负 → 对标的的当前推升/压制
+   * +1 推升 ▲，-1 压制 ▼，0 近乎无方向
+   */
+  function pushFromCorrAndMove(corr, factorMove) {
+    if (corr == null || !Number.isFinite(corr) || !Number.isFinite(factorMove)) return 0;
+    const score = corr * factorMove;
+    if (Math.abs(score) < 1e-6 || Math.abs(factorMove) < 0.0015) return 0;
+    return score > 0 ? 1 : -1;
+  }
+
+  function factorPushState(f) {
+    if (f && f.push != null) return f.push;
+    return f && f.corr >= 0 ? 1 : -1;
+  }
+
   function alignByDate(a, b) {
     const map = new Map(b.map((p) => [p.d, p.v]));
     const xa = [];
@@ -541,12 +567,15 @@ window.CyclePages.relations = (function () {
         if (corr == null) continue;
         const roll = rollingCorrSeries(assetRet, fr, win);
         const meta = influenceFromRoll(roll);
+        const factorMove = seriesMove(h.series, 10);
         factors.push({
           id: f.id,
           symbol: f.symbol,
           kind: f.kind,
           name: factorName(f),
           corr,
+          factorMove,
+          push: pushFromCorrAndMove(corr, factorMove),
           series: h.series,
           ret: fr,
           roll,
@@ -703,19 +732,31 @@ window.CyclePages.relations = (function () {
     const compact = !!(opts && opts.compact);
     return `<ul class="rel-factors${compact ? " is-compact" : ""}">${factors
       .map((f) => {
-        const up = f.corr >= 0;
+        const push = factorPushState(f);
+        const dirClass = push > 0 ? "pos" : push < 0 ? "neg" : "flat";
+        const arrow = push > 0 ? "▲" : push < 0 ? "▼" : "◆";
+        const dirLabel =
+          push > 0
+            ? window.t("relationsPos")
+            : push < 0
+              ? window.t("relationsNeg")
+              : window.t("relationsFlat");
         const trend = f.trend || 0;
         const trendArrow = trend > 0 ? "↗" : trend < 0 ? "↘" : "→";
         const pct = f.pct != null ? f.pct : Math.round((f.weight || 0) * 100);
         if (compact) {
-          return `<li class="${up ? "pos" : "neg"}">
-            <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
+          return `<li class="${dirClass}">
+            <span class="rel-arrow" title="${escapeHtml(dirLabel)}" aria-label="${escapeHtml(
+              dirLabel
+            )}">${arrow}</span>
             <span class="rel-fname">${escapeHtml(f.name)} ${kindTagHtml(f.kind)}</span>
             <span class="rel-pct">${pct}%</span>
           </li>`;
         }
-        return `<li class="${up ? "pos" : "neg"}">
-          <span class="rel-arrow" aria-hidden="true">${up ? "▲" : "▼"}</span>
+        return `<li class="${dirClass}">
+          <span class="rel-arrow" title="${escapeHtml(dirLabel)}" aria-label="${escapeHtml(
+            dirLabel
+          )}">${arrow}</span>
           <div class="rel-fmain">
             <div class="rel-fname">${escapeHtml(f.name)} ${kindTagHtml(f.kind)} <strong>${pct}%</strong></div>
             <div class="rel-fmeta"><span class="rel-trend" data-trend="${trend}">${trendArrow} ${escapeHtml(trendLabel(trend))}</span>
@@ -841,7 +882,7 @@ window.CyclePages.relations = (function () {
       return `<div class="rel-drivers">${factors
         .map((f) => {
           const open = expandedId === f.id;
-          const up = f.corr >= 0;
+          const push = factorPushState(f);
           const parentTone = bandTone(
             f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
           );
@@ -863,13 +904,22 @@ window.CyclePages.relations = (function () {
                 })
                 .join("")
             : "";
-          return `<article class="rel-driver${open ? " is-open" : ""} ${
-            up ? "is-pos" : "is-neg"
-          }" data-driver="${escapeHtml(f.id)}">
+          const pushArrow = push > 0 ? "▲" : push < 0 ? "▼" : "◆";
+          const pushClass = push > 0 ? "is-pos" : push < 0 ? "is-neg" : "is-flat";
+          const pushLabel =
+            push > 0
+              ? window.t("relationsPos")
+              : push < 0
+                ? window.t("relationsNeg")
+                : window.t("relationsFlat");
+          return `<article class="rel-driver${open ? " is-open" : ""} ${pushClass}" data-driver="${escapeHtml(f.id)}">
             <button type="button" class="rel-driver-toggle" data-toggle="${escapeHtml(
               f.id
             )}" aria-expanded="${open ? "true" : "false"}">
               <span class="rel-driver-top">
+                <span class="rel-arrow" title="${escapeHtml(pushLabel)}" aria-label="${escapeHtml(
+                  pushLabel
+                )}">${pushArrow}</span>
                 <span class="rel-band-swatch" style="border-color:${escapeHtml(
                   parentTone.solid
                 )}" aria-hidden="true"></span>

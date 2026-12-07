@@ -2712,9 +2712,26 @@ form.login-card[hidden] {
   color: #c44;
 }
 
+.rel-factors .flat {
+  color: var(--muted);
+}
+
 .rel-arrow {
   font-size: 0.7rem;
   margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.rel-driver.is-pos .rel-arrow {
+  color: #1f8a5b;
+}
+
+.rel-driver.is-neg .rel-arrow {
+  color: #c44;
+}
+
+.rel-driver.is-flat .rel-arrow {
+  color: var(--muted);
 }
 
 .rel-fname {
