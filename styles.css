@@ -2765,14 +2765,6 @@ form.login-card[hidden] {
   flex-shrink: 0;
 }
 
-.rel-kid-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  flex-shrink: 0;
-  margin-top: 4px;
-}
-
 .rel-drivers {
   display: grid;
   gap: 10px;
@@ -2861,6 +2853,11 @@ form.login-card[hidden] {
 
 .rel-kid-swatch {
   grid-area: swatch;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  margin-top: 4px;
 }
 
 .rel-kid-idx {
