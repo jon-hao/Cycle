@@ -1,6 +1,7 @@
 /**
  * Markdown → 安全 HTML（AI 分析 / Agent 回复）
  * 支持：标题、加粗/斜体、行内代码、代码块、列表、引用、链接、分隔线、表格、段落
+ * 模型偶发输出的 HTML 表格/列表等会先归一成 Markdown，再安全渲染
  */
 window.CycleMD = (function () {
   function escapeHtml(s) {
@@ -9,6 +10,154 @@ window.CycleMD = (function () {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function decodeBasicEntities(s) {
+    return String(s || "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/gi, "&");
+  }
+
+  function stripTags(s) {
+    return decodeBasicEntities(String(s || "").replace(/<[^>]+>/g, "")).trim();
+  }
+
+  function cellText(node) {
+    if (!node) return "";
+    return String(node.textContent || "")
+      .replace(/\s+/g, " ")
+      .replace(/\|/g, "\\|")
+      .trim();
+  }
+
+  function rowsToMarkdown(rows) {
+    const clean = (rows || []).filter((r) => r.length && r.some((c) => c));
+    if (!clean.length) return "";
+    const cols = Math.max.apply(
+      null,
+      clean.map((r) => r.length)
+    );
+    const norm = (arr) => {
+      const next = arr.slice(0, cols);
+      while (next.length < cols) next.push("");
+      return next;
+    };
+    const header = norm(clean[0]);
+    const body = clean.slice(1).map(norm);
+    const sep = header.map(() => "---");
+    return [
+      "| " + header.join(" | ") + " |",
+      "| " + sep.join(" | ") + " |",
+      ...body.map((r) => "| " + r.join(" | ") + " |"),
+    ].join("\n");
+  }
+
+  function tableHtmlToMarkdown(block) {
+    if (typeof DOMParser !== "undefined") {
+      try {
+        const doc = new DOMParser().parseFromString(block, "text/html");
+        const table = doc.querySelector("table");
+        if (table) {
+          const rows = Array.from(table.querySelectorAll("tr"))
+            .map((tr) =>
+              Array.from(tr.querySelectorAll("th,td")).map((cell) => cellText(cell))
+            )
+            .filter((r) => r.length);
+          const md = rowsToMarkdown(rows);
+          if (md) return md;
+        }
+      } catch (_) {}
+    }
+    // 无 DOMParser 或解析失败时的正则兜底
+    const rows = [];
+    const trRe = /<tr\b[^>]*>([\s\S]*?)(?:<\/tr>|$)/gi;
+    let m;
+    while ((m = trRe.exec(block))) {
+      const cells = [];
+      const cellRe = /<(td|th)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)/gi;
+      let c;
+      while ((c = cellRe.exec(m[1]))) {
+        cells.push(
+          stripTags(c[2])
+            .replace(/\s+/g, " ")
+            .replace(/\|/g, "\\|")
+        );
+      }
+      if (cells.length) rows.push(cells);
+    }
+    return rowsToMarkdown(rows);
+  }
+
+  function listHtmlToMarkdown(block, ordered) {
+    if (typeof DOMParser !== "undefined") {
+      try {
+        const doc = new DOMParser().parseFromString(block, "text/html");
+        const list = doc.querySelector(ordered ? "ol" : "ul");
+        if (list) {
+          const items = Array.from(list.querySelectorAll(":scope > li"));
+          const lines = items
+            .map((li, idx) => {
+              const text = stripTags(
+                String(li.innerHTML || "").replace(/<br\s*\/?>/gi, " ")
+              );
+              return text ? (ordered ? `${idx + 1}. ${text}` : `- ${text}`) : "";
+            })
+            .filter(Boolean);
+          if (lines.length) return lines.join("\n");
+        }
+      } catch (_) {}
+    }
+    const items = [];
+    const liRe = /<li\b[^>]*>([\s\S]*?)(?:<\/li>|$)/gi;
+    let m;
+    while ((m = liRe.exec(block))) {
+      const text = stripTags(m[1].replace(/<br\s*\/?>/gi, " "));
+      if (text) items.push(text);
+    }
+    return items
+      .map((t, idx) => (ordered ? `${idx + 1}. ${t}` : `- ${t}`))
+      .join("\n");
+  }
+
+  function replaceHtmlBlocks(src, tag, toMarkdown) {
+    const re = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?(?:<\\/${tag}>|$)`, "gi");
+    return String(src || "").replace(re, (block) => {
+      const out = toMarkdown(block);
+      return out ? `\n${out}\n` : "";
+    });
+  }
+
+  /** 把模型偶发吐出的 HTML 收成 Markdown，再走安全渲染 */
+  function normalizeModelMarkup(raw) {
+    let s = String(raw || "").replace(/\r\n/g, "\n");
+    if (!/<[a-z][\s\S]*>/i.test(s)) return s;
+
+    s = replaceHtmlBlocks(s, "table", tableHtmlToMarkdown);
+    s = replaceHtmlBlocks(s, "ol", (block) => listHtmlToMarkdown(block, true));
+    s = replaceHtmlBlocks(s, "ul", (block) => listHtmlToMarkdown(block, false));
+
+    s = s.replace(/<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, body) => {
+      return `\n${"#".repeat(Number(n))} ${stripTags(body)}\n`;
+    });
+    s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**");
+    s = s.replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*");
+    s = s.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`");
+    s = s.replace(/<br\s*\/?>/gi, "\n");
+    s = s.replace(/<\/?hr\b[^>]*>/gi, "\n---\n");
+    s = s.replace(/<\/(?:p|div|tr|li)>/gi, "\n");
+    s = s.replace(/<(?:p|div|tr|li|thead|tbody|tfoot|span|font)\b[^>]*>/gi, "");
+    s = s.replace(/<\/?(?:td|th)\b[^>]*>/gi, " | ");
+    // 残余标签一律去掉，只留文本
+    s = s.replace(/<script\b[\s\S]*?<\/script>/gi, "");
+    s = s.replace(/<style\b[\s\S]*?<\/style>/gi, "");
+    s = s.replace(/<[^>]+>/g, "");
+    s = decodeBasicEntities(s);
+    s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
+    return s.trim();
   }
 
   function inline(raw) {
@@ -38,7 +187,7 @@ window.CycleMD = (function () {
   }
 
   function render(raw) {
-    const src = String(raw || "").replace(/\r\n/g, "\n").trim();
+    const src = normalizeModelMarkup(String(raw || "").replace(/\r\n/g, "\n")).trim();
     if (!src) return "";
 
     // 抽出 fenced code，整块不参与其它解析
@@ -235,5 +384,5 @@ window.CycleMD = (function () {
     return out.join("");
   }
 
-  return { escapeHtml, render, inline };
+  return { escapeHtml, render, inline, normalizeModelMarkup };
 })();

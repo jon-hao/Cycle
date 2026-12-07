@@ -79,7 +79,7 @@ window.CycleAgent = (function () {
         "LIVE QUOTE / LIVE SEARCH blocks are ground truth. Never invent prices, levels, or dates.",
         "If live data is missing, say you could not fetch it — do not guess (e.g. never invent gold at 1820).",
         "Do not repeat a previous wrong answer. Prefer new facts from LIVE blocks.",
-        "Answer with short Markdown. No trade calls. No confirmation questions.",
+        "Answer with short Markdown only — never HTML/CSS tags. GFM tables: one row per line. No trade calls. No confirmation questions.",
       ].join(" ");
     }
     if (lang === "zh-TW") {
@@ -88,7 +88,7 @@ window.CycleAgent = (function () {
         "「即時行情 / 聯網檢索」區塊是事實來源；禁止編造價格、點位、日期。",
         "若沒有即時數據，要明確說沒取到，絕不可瞎猜（例如把黃金說成 1820）。",
         "禁止重複上一輪錯誤答案。優先用 LIVE 區塊的新事實。",
-        "簡短 Markdown 作答。不要喊買賣，不要反問。",
+        "只用簡短 Markdown 作答，禁止輸出 HTML/CSS 標籤；表格每行單獨換行。不要喊買賣，不要反問。",
       ].join("");
     }
     return [
@@ -96,7 +96,7 @@ window.CycleAgent = (function () {
       "「即时行情 / 联网检索」区块是事实来源；禁止编造价格、点位、日期。",
       "若没有即时数据，要明确说没取到，绝不可瞎猜（例如把黄金说成 1820）。",
       "禁止重复上一轮错误答案。优先用 LIVE 区块的新事实。",
-      "简短 Markdown 作答。表格必须每行单独换行。不要喊买卖，不要反问。",
+      "只用简短 Markdown 作答，禁止输出 HTML/CSS 标签；表格必须每行单独换行。不要喊买卖，不要反问。",
     ].join("");
   }
 
