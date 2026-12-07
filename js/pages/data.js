@@ -362,6 +362,9 @@ window.CyclePages.data = (function () {
         const range = spanToAssetRange(span);
         if (equityCache[span]) return;
         const token = ++equityLoadToken;
+        if (window.CycleUI && window.CycleUI.setModalLoading) {
+          window.CycleUI.setModalLoading(true, window.t("loading"));
+        }
         try {
           const hist = await fetchWaveEquityHistory(equityMeta, range);
           if (token !== equityLoadToken) return;
@@ -369,7 +372,12 @@ window.CyclePages.data = (function () {
             equityCache[span] = hist.series;
             if (spanKey === span) paint(span, hist.series);
           }
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          if (token === equityLoadToken && window.CycleUI && window.CycleUI.setModalLoading) {
+            window.CycleUI.setModalLoading(false);
+          }
+        }
       }
 
       paintWithEquity(spanKey);

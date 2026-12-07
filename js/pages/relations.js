@@ -729,7 +729,7 @@ window.CyclePages.relations = (function () {
       padB: 8,
       xTicks: 2,
       yUnit: "",
-      color: "#0f6e56",
+      color: "#2563eb",
     });
   }
 
@@ -898,10 +898,8 @@ window.CyclePages.relations = (function () {
       if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(true);
       period = next;
       asset.period = period;
-      const sheet = document.getElementById("sheet");
-      if (sheet) {
-        const hint = sheet.querySelector(".rel-expand-hint");
-        if (hint) hint.textContent = window.t("relationsLoading");
+      if (window.CycleUI && window.CycleUI.setModalLoading) {
+        window.CycleUI.setModalLoading(true, window.t("relationsLoading"));
       }
       try {
         current = await analyzeAsset(asset, { withNote: true });
@@ -910,6 +908,9 @@ window.CyclePages.relations = (function () {
       } catch (_) {
         periodBusy = false;
         if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(false);
+        if (window.CycleUI && window.CycleUI.setModalLoading) {
+          window.CycleUI.setModalLoading(false);
+        }
         const hint = document.querySelector(".rel-expand-hint");
         if (hint) hint.textContent = window.t("loadError");
       }
@@ -919,7 +920,7 @@ window.CyclePages.relations = (function () {
       const seriesList = [
         {
           label: assetName(asset),
-          color: "#0f6e56",
+          color: "#2563eb",
           points: current.series,
         },
       ].concat(
@@ -973,7 +974,7 @@ window.CyclePages.relations = (function () {
       const seriesList = [
         {
           label: assetName(asset),
-          color: "#0f6e56",
+          color: "#2563eb",
           points: current.series,
         },
       ].concat(

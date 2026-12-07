@@ -1499,6 +1499,47 @@ button,
   box-shadow: var(--shadow);
   font-family: var(--font);
   box-sizing: border-box;
+  position: relative;
+}
+
+.sheet-head {
+  position: relative;
+  z-index: 3;
+}
+
+.sheet.is-loading > :not(.sheet-head):not(.sheet-loading-mask) {
+  opacity: 0.42;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sheet-loading-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 70px 18px 18px;
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+}
+
+.sheet-loading-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  min-height: 40px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: var(--shadow);
 }
 
 .sheet:has(.date-picker.in-modal) {

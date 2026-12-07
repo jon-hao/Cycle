@@ -56,14 +56,39 @@ window.CycleUI = {
       b.addEventListener("click", () => window.CycleUI.closeModal());
     });
   },
+  setModalLoading(on, text) {
+    const sheet = document.getElementById("sheet");
+    if (!sheet || sheet.classList.contains("agent-sheet")) return;
+    sheet.classList.toggle("is-loading", !!on);
+    if (on) {
+      let mask = sheet.querySelector(".sheet-loading-mask");
+      if (!mask) {
+        mask = document.createElement("div");
+        mask.className = "sheet-loading-mask";
+        mask.innerHTML = `<div class="sheet-loading-pill"></div>`;
+        sheet.appendChild(mask);
+      }
+      const pill = mask.querySelector(".sheet-loading-pill");
+      if (pill) pill.textContent = text || window.t("loading");
+    } else {
+      const mask = sheet.querySelector(".sheet-loading-mask");
+      if (mask) mask.remove();
+    }
+  },
   closeModal() {
     if (modalHasAgent()) {
       window.CycleAgent.close();
       return;
     }
     const modal = document.getElementById("modal");
+    const sheet = document.getElementById("sheet");
     const ae = document.activeElement;
     if (ae && modal.contains(ae) && typeof ae.blur === "function") ae.blur();
+    if (sheet) {
+      sheet.classList.remove("is-loading");
+      const mask = sheet.querySelector(".sheet-loading-mask");
+      if (mask) mask.remove();
+    }
     modal.classList.remove("open", "agent-modal");
     modal.setAttribute("aria-hidden", "true");
     document.documentElement.classList.remove("modal-open");
