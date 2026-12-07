@@ -148,6 +148,73 @@ window.CyclePages.relations = (function () {
     };
   }
 
+  /** 子关系只用叙事名，不暴露 VIX/黄金/美债等代理标的 */
+  function pillarChildStories(asset, pillarId, score, residScore, supportScore, from) {
+    const en = window.CycleState.lang === "en";
+    const usEq = isUsEquityAsset(asset);
+    const parts = [];
+    if (pillarId === "earnings") {
+      parts.push({
+        label: usEq
+          ? en
+            ? "Internet → cloud/software → semis/AI earnings"
+            : "互联网→云/软件→半导体/AI 盈利扩张"
+          : en
+            ? "Core earnings & industry expansion"
+            : "核心盈利与产业扩张",
+        score: residScore != null ? residScore : score,
+        from,
+      });
+      if (supportScore && Math.abs(supportScore) > 1e-10) {
+        parts.push({
+          label: en ? "Global growth transmission" : "全球增长与需求传导",
+          score: supportScore,
+          from,
+        });
+      }
+    } else if (pillarId === "valuation") {
+      parts.push({
+        label: en ? "Discount-rate / liquidity regime" : "贴现率与流动性环境",
+        score: score * 0.65,
+        from,
+      });
+      parts.push({
+        label: en ? "Multiple expansion from easing path" : "宽松路径下的估值抬升",
+        score: score * 0.35,
+        from,
+      });
+    } else if (pillarId === "flows") {
+      parts.push({
+        label: usEq
+          ? en
+            ? "Global capital into US megacaps"
+            : "全球资本流向美股龙头"
+          : en
+            ? "Cross-border capital & FX absorption"
+            : "跨境资金与汇率虹吸",
+        score: score * 0.6,
+        from,
+      });
+      parts.push({
+        label: en ? "Passive flows & winner-take-most" : "被动资金与赢家通吃",
+        score: score * 0.4,
+        from,
+      });
+    } else {
+      parts.push({
+        label: en ? "Risk appetite / crisis & recovery swings" : "风险偏好与危机修复波段",
+        score: score * 0.55,
+        from,
+      });
+      parts.push({
+        label: en ? "Geo/commodity & policy residual" : "地缘商品与政策残余",
+        score: score * 0.45,
+        from,
+      });
+    }
+    return parts.filter((p) => Number.isFinite(p.score));
+  }
+
   const DEFAULTS = [
     { id: "es", symbol: "ES=F", nameZh: "标普500期货主连", nameEn: "S&P 500 Futures", period: "1y" },
     { id: "nq", symbol: "NQ=F", nameZh: "纳斯达克期货主连", nameEn: "Nasdaq Futures", period: "1y" },
@@ -710,8 +777,8 @@ window.CyclePages.relations = (function () {
       const lead = top[0];
       const kindHint = kindLabel(lead.kind) || (lang === "en" ? "macro" : "宏观");
       return lang === "en"
-        ? `Strongest measurable link: ${lead.name} (${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%, ${kindHint}). Geopolitics/policy need live search — enable AI model for fuller narrative. Correlation ≠ causation.`
-        : `可量化关联最强：${lead.name}（${lead.corr >= 0 ? "+" : ""}${(lead.corr * 100).toFixed(0)}%，偏${kindHint}）。地缘/政策叙事需联网+模型补全。相关≠因果。`;
+        ? `Largest driver in this window: ${lead.name} (${lead.pct || Math.round((lead.weight || 0) * 100)}%, ${kindHint}). Enable AI model for a fuller narrative. Correlation ≠ causation.`
+        : `该周期最大驱动：${lead.name}（${lead.pct || Math.round((lead.weight || 0) * 100)}%，偏${kindHint}）。开启模型可补全叙事。相关≠因果。`;
     }
     return null;
   }
@@ -859,41 +926,16 @@ window.CyclePages.relations = (function () {
       const corr = primary && primary.corr != null ? primary.corr : 0;
       const from = primary && primary.from ? primary.from : main.series[0] && main.series[0].d;
       const trend = primary ? primary.trend || 0 : 0;
-      const childParts = [];
-      if (pid === "earnings") {
-        const resid = assetMove - explained;
-        childParts.push({
-          label:
-            window.CycleState.lang === "en"
-              ? "Earnings/industry residual after macro"
-              : "剔除宏观后的盈利/产业残差",
-          score: resid,
-          from,
-          to: null,
-        });
-        if (earnSupport) {
-          childParts.push({
-            label: earnSupport.name,
-            score: (earnSupport.score || 0) * 0.25,
-            from: earnSupport.from,
-            to: null,
-          });
-        }
-      } else {
-        members.forEach((m) => {
-          const w = primary && m.id === primary.id ? 1 : 0.35;
-          const sc =
-            primary && m.id === primary.id && betas[m.id] != null
-              ? betas[m.id] * (m.factorMove || 0)
-              : (m.score || 0) * w;
-          childParts.push({
-            label: m.name,
-            score: sc,
-            from: m.from,
-            to: null,
-          });
-        });
-      }
+      const resid = assetMove - explained;
+      const supportScore = earnSupport ? (earnSupport.score || 0) * 0.25 : 0;
+      const childParts = pillarChildStories(
+        asset,
+        pid,
+        score,
+        resid,
+        supportScore,
+        from
+      );
       if (!childParts.length) {
         childParts.push({
           label: meta.name,
@@ -904,22 +946,21 @@ window.CyclePages.relations = (function () {
       }
       return {
         id: pid,
-        symbol: primary ? primary.symbol : asset.symbol,
+        symbol: asset.symbol,
         kind: meta.kind,
         pillar: pid,
         name: meta.name,
         corr,
-        factorMove: primary ? primary.factorMove : assetMove,
+        factorMove: assetMove,
         beta: primary && betas[primary.id] != null ? betas[primary.id] : primary && primary.beta,
         score,
         push,
-        series: primary ? primary.series : main.series,
+        series: main.series,
         ret: primary ? primary.ret : assetRet,
         roll: primary ? primary.roll : [],
         from,
         to: null,
         trend,
-        members,
         _childParts: childParts,
       };
     }).filter((f) => Number.isFinite(f.score));
@@ -974,14 +1015,7 @@ window.CyclePages.relations = (function () {
         f.children[0].pct += f.pct - childSum;
       }
       delete f._childParts;
-      if (f.series) {
-        factorSeries.push({
-          id: f.id,
-          name: f.name,
-          series: f.series,
-          corr: f.corr,
-        });
-      }
+      // 不把 VIX/黄金/美债等代理价格线叠进图例，只保留叙事色带
     });
 
     let markers = [];
