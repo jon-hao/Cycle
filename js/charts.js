@@ -842,13 +842,21 @@ window.CycleCharts = (function () {
         const x0 = xAtIdx(Math.min(b.fromIdx, b.toIdx));
         const x1 = xAtIdx(Math.max(b.fromIdx, b.toIdx));
         if (x1 - x0 < 1) return;
-        ctx.fillStyle = b.color || "rgba(61,139,253,0.14)";
-        ctx.fillRect(x0, padT, x1 - x0, ih);
-        if (b.border) {
-          ctx.strokeStyle = b.border;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x0 + 0.5, padT + 0.5, Math.max(1, x1 - x0 - 1), ih - 1);
+        const y0 = padT + 0.5;
+        const bw = Math.max(1, x1 - x0 - 1);
+        const bh = ih - 1;
+        if (b.fill !== false && b.color) {
+          ctx.fillStyle = b.color;
+          ctx.fillRect(x0, padT, x1 - x0, ih);
         }
+        const stroke = b.border || b.solid || themeColor("--accent", "#e4572e");
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = b.lineWidth || 1.6;
+        ctx.setLineDash(
+          Array.isArray(b.dash) ? b.dash : b.dashed === false ? [] : [6, 4]
+        );
+        ctx.strokeRect(x0 + 0.5, y0, bw, bh);
+        ctx.setLineDash([]);
       });
 
       prepared.forEach((s) => {

@@ -734,7 +734,7 @@ window.CyclePages.relations = (function () {
       return `<div class="rel-band-legend">${bands
         .map((b, i) => {
           const tone = bandTone(b.bandIndex != null ? b.bandIndex : i);
-          return `<span class="rel-band-item"><i style="background:${escapeHtml(
+          return `<span class="rel-band-item"><i style="border-color:${escapeHtml(
             tone.solid
           )}"></i>${escapeHtml(b.label || kindLabel(b.kind))}</span>`;
         })
@@ -745,25 +745,50 @@ window.CyclePages.relations = (function () {
       const factors = current.factors || [];
       if (expandedId) {
         const f = factors.find((x) => x.id === expandedId);
-        if (f && f.children && f.children.length) {
-          return f.children.map((c, i) => {
-            const tone = bandTone(i);
-            return {
-              fromIdx: c.fromIdx,
-              toIdx: c.toIdx,
-              color: tone.fill,
-              border: tone.border,
-              label: c.label,
-            };
+        if (!f) return [];
+        const parentTone = bandTone(
+          f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
+        );
+        const out = [
+          {
+            fromIdx: f.fromIdx,
+            toIdx: f.toIdx,
+            fill: false,
+            border: parentTone.solid,
+            solid: parentTone.solid,
+            dash: [7, 4],
+            lineWidth: 2,
+            label: f.name,
+          },
+        ];
+        (f.children || []).forEach((c, i) => {
+          const tone = bandTone(i);
+          out.push({
+            fromIdx: c.fromIdx,
+            toIdx: c.toIdx,
+            color: tone.fill,
+            fill: true,
+            border: tone.solid,
+            solid: tone.solid,
+            dash: [5, 3],
+            lineWidth: 1.8,
+            label: c.label,
           });
-        }
+        });
+        return out;
       }
       return (current.bands || []).map((b, i) => {
         const tone = bandTone(b.bandIndex != null ? b.bandIndex : i);
-        return Object.assign({}, b, {
-          color: tone.fill,
-          border: tone.border,
-        });
+        return {
+          fromIdx: b.fromIdx,
+          toIdx: b.toIdx,
+          fill: false,
+          border: tone.solid,
+          solid: tone.solid,
+          dash: [7, 4],
+          lineWidth: 1.8,
+          label: b.label,
+        };
       });
     }
 
@@ -776,18 +801,25 @@ window.CyclePages.relations = (function () {
         .map((f) => {
           const open = expandedId === f.id;
           const up = f.corr >= 0;
+          const parentTone = bandTone(
+            f.bandIndex != null ? f.bandIndex : factors.indexOf(f)
+          );
           const kids = open
             ? (f.children || [])
-                .map(
-                  (c, i) => `<li>
+                .map((c, i) => {
+                  const tone = bandTone(i);
+                  return `<li>
+              <span class="rel-kid-swatch" style="background:${escapeHtml(
+                tone.solid
+              )}" aria-hidden="true"></span>
               <span class="rel-kid-idx">${i + 1}.</span>
               <span class="rel-kid-lab">${escapeHtml(c.label)}</span>
               <span class="rel-kid-pct">${c.pct}%</span>
               <span class="rel-kid-span">${escapeHtml(window.t("relationsSpan"))}${escapeHtml(
                     spanLabel(c.from, c.to)
                   )}</span>
-            </li>`
-                )
+            </li>`;
+                })
                 .join("")
             : "";
           return `<article class="rel-driver${open ? " is-open" : ""} ${
@@ -797,6 +829,9 @@ window.CyclePages.relations = (function () {
               f.id
             )}" aria-expanded="${open ? "true" : "false"}">
               <span class="rel-driver-top">
+                <span class="rel-band-swatch" style="border-color:${escapeHtml(
+                  parentTone.solid
+                )}" aria-hidden="true"></span>
                 <span class="rel-driver-name">${escapeHtml(f.name)}</span>
                 ${kindTagHtml(f.kind)}
                 <span class="rel-pct">${f.pct}%</span>
@@ -830,8 +865,8 @@ window.CyclePages.relations = (function () {
       asset.period = period;
       const sheet = document.getElementById("sheet");
       if (sheet) {
-        const note = sheet.querySelector(".rel-ai-note");
-        if (note) note.textContent = window.t("relationsLoading");
+        const hint = sheet.querySelector(".rel-expand-hint");
+        if (hint) hint.textContent = window.t("relationsLoading");
       }
       try {
         current = await analyzeAsset(asset);
@@ -840,8 +875,8 @@ window.CyclePages.relations = (function () {
       } catch (_) {
         periodBusy = false;
         if (periodCtl && periodCtl.setDisabled) periodCtl.setDisabled(false);
-        const note = document.querySelector(".rel-ai-note");
-        if (note) note.textContent = window.t("loadError");
+        const hint = document.querySelector(".rel-expand-hint");
+        if (hint) hint.textContent = window.t("loadError");
       }
     }
 
@@ -931,8 +966,6 @@ window.CyclePages.relations = (function () {
           <p class="tiny muted rel-expand-hint">${window.t("relationsExpandHint")}</p>
           ${driversHtml()}
         </div>
-        <p class="rel-ai-note card-content">${escapeHtml(current.note || "")}</p>
-        <p class="tiny muted">${window.t("relationsAiNote")}</p>
       `);
 
       const sheet = document.getElementById("sheet");
