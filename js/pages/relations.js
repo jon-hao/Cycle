@@ -560,6 +560,44 @@ window.CyclePages.relations = (function () {
     return a.nameZh || a.name || a.symbol;
   }
 
+  /**
+   * 展示用主连代号（ESmain…）；拉数仍用 Yahoo `ES=F`。
+   * 国内习惯写 ESmain，Yahoo 连续合约是 ES=F，二者不是两套资产。
+   */
+  const SYMBOL_DISPLAY = {
+    "ES=F": "ESmain",
+    "NQ=F": "NQmain",
+    "YM=F": "YMmain",
+    "RTY=F": "RTYmain",
+    "GC=F": "GCmain",
+    "SI=F": "SImain",
+    "HG=F": "HGmain",
+    "CL=F": "CLmain",
+    "BTC=F": "BTCmain",
+    "ZB=F": "ZBmain",
+    "ZN=F": "ZNmain",
+  };
+  const SYMBOL_RESOLVE = Object.fromEntries(
+    Object.entries(SYMBOL_DISPLAY).map(([yahoo, alias]) => [
+      alias.toLowerCase(),
+      yahoo,
+    ])
+  );
+
+  function displaySymbol(sym, lang) {
+    const s = String(sym || "");
+    if (!s) return "";
+    if (lang === "en") return s;
+    return SYMBOL_DISPLAY[s] || s;
+  }
+
+  function resolveSymbolAlias(q) {
+    const t = String(q || "").trim();
+    if (!t) return t;
+    const hit = SYMBOL_RESOLVE[t.toLowerCase()];
+    return hit || t;
+  }
+
   function factorName(f) {
     const lang = window.CycleState.lang;
     return lang === "en" ? f.nameEn : f.nameZh;
@@ -2114,7 +2152,9 @@ window.CyclePages.relations = (function () {
             </div>
             <div class="rel-card-head">
               <h3 class="card-title">${escapeHtml(assetName(a))}</h3>
-              <div class="rel-symbol">${escapeHtml(a.symbol)}</div>
+              <div class="rel-symbol" title="${escapeHtml(a.symbol)}">${escapeHtml(
+                displaySymbol(a.symbol, window.CycleState.lang)
+              )}</div>
             </div>
             <canvas class="rel-mini-chart" height="72"></canvas>
             <div class="rel-card-factors muted tiny">${window.t("relationsLoading")}</div>
@@ -2201,9 +2241,10 @@ window.CyclePages.relations = (function () {
     }
 
     searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim();
+      const qRaw = searchInput.value.trim();
+      const q = resolveSymbolAlias(qRaw);
       if (searchTimer) clearTimeout(searchTimer);
-      if (!q) {
+      if (!qRaw) {
         resultsEl.hidden = true;
         resultsEl.innerHTML = "";
         return;
@@ -2223,7 +2264,9 @@ window.CyclePages.relations = (function () {
               (r) => `<button type="button" class="rel-search-item" data-symbol="${escapeHtml(
                 r.symbol
               )}" data-name="${escapeHtml(r.name)}">
-                <strong>${escapeHtml(r.symbol)}</strong>
+                <strong title="${escapeHtml(r.symbol)}">${escapeHtml(
+                  displaySymbol(r.symbol, window.CycleState.lang)
+                )}</strong>
                 <span>${escapeHtml(r.name)}</span>
                 <span class="rel-pin-lab">${window.t("relationsPin")}</span>
               </button>`

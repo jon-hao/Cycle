@@ -93,6 +93,184 @@ window.CycleAgent = (function () {
     return true;
   }
 
+  /** 删除当前对话线程（不是清空内容） */
+  function deleteChat() {
+    const id = store.activeId;
+    store.threads = store.threads.filter((t) => t.id !== id);
+    if (!store.threads.length) {
+      const t = blankThread();
+      store.threads = [t];
+      store.activeId = t.id;
+    } else {
+      store.activeId = store.threads[0].id;
+    }
+    persistStore(store);
+    return true;
+  }
+
+  function switchChat(id) {
+    if (!store.threads.some((t) => t.id === id)) return false;
+    store.activeId = id;
+    persistStore(store);
+    return true;
+  }
+
+  function threadOptionsHtml() {
+    if (store.threads.length < 2) return "";
+    const opts = store.threads
+      .map((t) => {
+        const label = escapeHtml(
+          (t.title || window.t("newChat")).slice(0, 18) || window.t("newChat")
+        );
+        const sel = t.id === store.activeId ? " selected" : "";
+        return `<option value="${escapeHtml(t.id)}"${sel}>${label}</option>`;
+      })
+      .join("");
+    return `<select id="agentThread" class="agent-thread-select" aria-label="${escapeHtml(
+      window.t("newChat")
+    )}">${opts}</select>`;
+  }
+
+  function closeImageViewer() {
+    const root = document.getElementById("agentImageView");
+    if (!root) return;
+    root.classList.remove("open");
+    root.setAttribute("aria-hidden", "true");
+    root.innerHTML = "";
+  }
+
+  async function fetchImageBlob(src) {
+    const res = await fetch(src, { mode: "cors", credentials: "omit" });
+    if (!res.ok) throw new Error("fetch " + res.status);
+    return await res.blob();
+  }
+
+  function flashToolBtn(btn, ok) {
+    if (!btn) return;
+    btn.classList.toggle("is-ok", !!ok);
+    btn.classList.toggle("is-fail", !ok);
+    setTimeout(() => {
+      btn.classList.remove("is-ok", "is-fail");
+    }, 1200);
+  }
+
+  async function copyImage(src, btn) {
+    try {
+      const blob = await fetchImageBlob(src);
+      const type = blob.type || "image/png";
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ [type]: blob }),
+        ]);
+        flashToolBtn(btn, true);
+        return;
+      }
+      await navigator.clipboard.writeText(src);
+      flashToolBtn(btn, true);
+    } catch (_) {
+      try {
+        await navigator.clipboard.writeText(src);
+        flashToolBtn(btn, true);
+      } catch (__) {
+        flashToolBtn(btn, false);
+      }
+    }
+  }
+
+  async function downloadImage(src, alt) {
+    const name =
+      String(alt || "cycle-agent")
+        .replace(/[^\w\u4e00-\u9fff\-]+/g, "_")
+        .slice(0, 40) || "cycle-agent";
+    try {
+      const blob = await fetchImageBlob(src);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name + (blob.type.includes("png") ? ".png" : ".jpg");
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (_) {
+      // 跨域限制时新开页，移动端可长按保存
+      window.open(src, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  function openImageViewer(src, alt) {
+    if (!src) return;
+    let root = document.getElementById("agentImageView");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "agentImageView";
+      root.className = "agent-img-view";
+      root.setAttribute("aria-hidden", "true");
+      document.body.appendChild(root);
+    }
+    const safeSrc = escapeHtml(src);
+    const safeAlt = escapeHtml(alt || "");
+    root.innerHTML = `
+      <div class="agent-img-view-backdrop" data-img-close></div>
+      <div class="agent-img-view-panel" role="dialog" aria-modal="true" aria-label="${safeAlt || "image"}">
+        <div class="agent-img-view-toolbar">
+          <button type="button" class="agent-img-tool" id="agentImgCopy" aria-label="${window.t(
+            "imageCopy"
+          )}" title="${window.t("imageCopy")}">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button type="button" class="agent-img-tool" id="agentImgDl" aria-label="${window.t(
+            "imageDownload"
+          )}" title="${window.t("imageDownload")}">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 18h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button type="button" class="agent-img-tool" data-img-close aria-label="${window.t(
+            "imageClose"
+          )}" title="${window.t("imageClose")}">×</button>
+        </div>
+        <img class="agent-img-view-full" src="${safeSrc}" alt="${safeAlt}" />
+      </div>`;
+    root.classList.add("open");
+    root.setAttribute("aria-hidden", "false");
+    root.querySelectorAll("[data-img-close]").forEach((el) => {
+      el.addEventListener("click", closeImageViewer);
+    });
+    const copyBtn = root.querySelector("#agentImgCopy");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => copyImage(src, copyBtn));
+    }
+    const dlBtn = root.querySelector("#agentImgDl");
+    if (dlBtn) {
+      dlBtn.addEventListener("click", () => downloadImage(src, alt));
+    }
+  }
+
+  function bindAgentImages(root) {
+    if (!root) return;
+    root.querySelectorAll("img.md-img").forEach((img) => {
+      img.classList.add("is-zoomable");
+      img.setAttribute("role", "button");
+      img.setAttribute("tabindex", "0");
+      const open = () => openImageViewer(img.currentSrc || img.src, img.alt);
+      img.addEventListener("click", (e) => {
+        e.preventDefault();
+        open();
+      });
+      img.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
+      });
+    });
+  }
+
   function escapeHtml(s) {
     return window.CycleMD
       ? window.CycleMD.escapeHtml(s)
@@ -864,13 +1042,19 @@ window.CycleAgent = (function () {
       sheet.className = "sheet agent-sheet";
       sheet.innerHTML = `
         <div class="agent-head">
-          <h2 class="card-title">${window.t("agentTitle")}</h2>
+          <div class="agent-head-left">
+            <h2 class="card-title">${window.t("agentTitle")}</h2>
+            ${threadOptionsHtml()}
+          </div>
           <div class="agent-actions">
             <button type="button" class="btn tiny" id="agentNew">${window.t(
               "newChat"
             )}</button>
             <button type="button" class="btn tiny ghost" id="agentClear">${window.t(
               "clearChat"
+            )}</button>
+            <button type="button" class="btn tiny ghost" id="agentDelete">${window.t(
+              "deleteChat"
             )}</button>
             <button type="button" class="icon-btn" data-close aria-label="${window.t(
               "close"
@@ -895,11 +1079,23 @@ window.CycleAgent = (function () {
       document.documentElement.classList.add("modal-open");
 
       const body = sheet.querySelector("#agentBody");
-      if (body) body.scrollTop = body.scrollHeight;
+      if (body) {
+        body.scrollTop = body.scrollHeight;
+        bindAgentImages(body);
+      }
 
       sheet.querySelectorAll("[data-close]").forEach((b) => {
         b.addEventListener("click", close);
       });
+      const threadSel = sheet.querySelector("#agentThread");
+      if (threadSel) {
+        threadSel.addEventListener("change", () => {
+          if (busy) return;
+          switchChat(threadSel.value);
+          msgs = load();
+          paint();
+        });
+      }
       const newBtn = sheet.querySelector("#agentNew");
       if (newBtn) {
         newBtn.addEventListener("click", () => {
@@ -915,6 +1111,15 @@ window.CycleAgent = (function () {
           if (busy) return;
           clear();
           msgs = [];
+          paint();
+        });
+      }
+      const delBtn = sheet.querySelector("#agentDelete");
+      if (delBtn) {
+        delBtn.addEventListener("click", () => {
+          if (busy) return;
+          deleteChat();
+          msgs = load();
           paint();
         });
       }
@@ -1254,6 +1459,7 @@ window.CycleAgent = (function () {
   }
 
   function close() {
+    closeImageViewer();
     if (statusUnsub) {
       try {
         statusUnsub();
@@ -1272,5 +1478,14 @@ window.CycleAgent = (function () {
     sheet.innerHTML = "";
   }
 
-  return { open, close, clear, newChat, load };
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const view = document.getElementById("agentImageView");
+    if (view && view.classList.contains("open")) {
+      e.stopPropagation();
+      closeImageViewer();
+    }
+  });
+
+  return { open, close, clear, newChat, deleteChat, load };
 })();
