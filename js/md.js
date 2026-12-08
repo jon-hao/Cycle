@@ -183,7 +183,7 @@ window.CycleMD = (function () {
     s = replaceHtmlBlocks(s, "ol", (block) => listHtmlToMarkdown(block, true));
     s = replaceHtmlBlocks(s, "ul", (block) => listHtmlToMarkdown(block, false));
 
-    s = s.replace(/<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, body) => {
+    s = s.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, n, body) => {
       return `\n${"#".repeat(Number(n))} ${stripTags(body)}\n`;
     });
     s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**");
@@ -341,7 +341,7 @@ window.CycleMD = (function () {
         continue;
       }
 
-      const h = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      const h = trimmed.match(/^(#{1,6})\s+(.+)$/);
       if (h) {
         flushPara();
         const level = h[1].length;

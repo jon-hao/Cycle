@@ -1922,9 +1922,15 @@ button,
 .ai-box .md-h1,
 .ai-box .md-h2,
 .ai-box .md-h3,
+.ai-box .md-h4,
+.ai-box .md-h5,
+.ai-box .md-h6,
 .agent-msg .md-h1,
 .agent-msg .md-h2,
-.agent-msg .md-h3 {
+.agent-msg .md-h3,
+.agent-msg .md-h4,
+.agent-msg .md-h5,
+.agent-msg .md-h6 {
   font-weight: 700;
   color: var(--ink);
   margin: 0.75em 0 0.35em;
@@ -1934,9 +1940,11 @@ button,
 .ai-box .md-h1:first-child,
 .ai-box .md-h2:first-child,
 .ai-box .md-h3:first-child,
+.ai-box .md-h4:first-child,
 .agent-msg .md-h1:first-child,
 .agent-msg .md-h2:first-child,
-.agent-msg .md-h3:first-child {
+.agent-msg .md-h3:first-child,
+.agent-msg .md-h4:first-child {
   margin-top: 0;
 }
 
@@ -1954,6 +1962,17 @@ button,
 .agent-msg .md-h3 {
   font-size: 0.98rem;
   color: var(--brand);
+}
+
+.ai-box .md-h4,
+.ai-box .md-h5,
+.ai-box .md-h6,
+.agent-msg .md-h4,
+.agent-msg .md-h5,
+.agent-msg .md-h6 {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--ink);
 }
 
 .ai-box strong,
