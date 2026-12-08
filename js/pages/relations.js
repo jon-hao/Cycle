@@ -2104,15 +2104,15 @@ window.CyclePages.relations = (function () {
     const skelCount = Math.max(6, DEFAULTS.length);
     root.innerHTML = `
       <section class="panel rel-panel page-loading" aria-busy="true">
-        <div class="rel-sticky">
-          <div class="panel-head">
-            <h2 class="card-title">${window.t("navRelations")}</h2>
-          </div>
-          <div class="rel-search">
-            <input type="search" id="relSearch" class="rel-search-input" placeholder="${escapeHtml(
-              window.t("relationsSearchHint")
-            )}" autocomplete="off" />
-            <div class="rel-search-results" id="relResults" hidden></div>
+        <div class="rel-sticky pane-sticky">
+          <div class="pane-sticky-bar">
+            <h2 class="pane-sticky-title">${window.t("navRelations")}</h2>
+            <div class="rel-search">
+              <input type="search" id="relSearch" class="rel-search-input" placeholder="${escapeHtml(
+                window.t("relationsSearchHint")
+              )}" autocomplete="off" />
+              <div class="rel-search-results" id="relResults" hidden></div>
+            </div>
           </div>
         </div>
         <div class="rel-grid" id="relGrid">
