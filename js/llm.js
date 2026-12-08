@@ -16,7 +16,7 @@ window.CycleLLM = (function () {
     "Llama-3.2-1B-Instruct-q4f16_1-MLC",
     "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
   ];
-  // 单模型策略 + 移动端默认 1.5B：清掉旧「多候选串联」时代的标记
+  // 单模型策略（手机/桌面均 3B）：清掉旧「多候选串联」时代的标记
   const CACHE_EPOCH = "cycle-llm-v4-single-model";
   const EPOCH_KEY = "cycle-llm-cache-epoch";
   const AUTOLOAD_KEY = "cycle-llm-autoload";
@@ -35,23 +35,13 @@ window.CycleLLM = (function () {
     model: preferredModel(),
   };
 
-  function isMobileUa() {
-    try {
-      if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean") {
-        return navigator.userAgentData.mobile;
-      }
-    } catch (_) {}
-    return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(
-      String((typeof navigator !== "undefined" && navigator.userAgent) || "")
-    );
-  }
-
   function preferredModel() {
     try {
       const saved = localStorage.getItem(READY_MODEL_KEY);
-      if (saved && KNOWN_MODELS.indexOf(saved) >= 0) return saved;
+      // 仅接受 3B 成功记录；旧版手机曾写入 1.5B，忽略以免锁死轻量模型
+      if (saved === DESKTOP_MODEL) return saved;
     } catch (_) {}
-    return isMobileUa() ? MOBILE_MODEL : DESKTOP_MODEL;
+    return DESKTOP_MODEL;
   }
 
   function rememberReadyModel(modelId) {
