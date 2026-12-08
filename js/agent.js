@@ -997,13 +997,28 @@ window.CycleAgent = (function () {
         : null;
     if (!st || st.status === "ready") return "";
     const lang = (window.CycleState && window.CycleState.lang) || "zh";
+    const mobile =
+      window.CycleLLM &&
+      window.CycleLLM.isConstrainedDevice &&
+      window.CycleLLM.isConstrainedDevice();
     if (st.status === "downloading") {
       const pct = Math.round((st.progress || 0) * 100);
+      const tip = mobile
+        ? lang === "en"
+          ? " · phone uses a lighter model"
+          : " · 手机使用轻量模型"
+        : "";
       return lang === "en"
-        ? `Model downloading… ${pct}%${st.text ? " · " + st.text : ""}`
-        : `模型下载中… ${pct}%${st.text ? " · " + st.text : ""}`;
+        ? `Model loading… ${pct}%${st.text ? " · " + st.text : ""}${tip}`
+        : `模型加载中… ${pct}%${st.text ? " · " + st.text : ""}${tip}`;
     }
     if (st.status === "error") {
+      const oom = /device-lost|memory|oom/i.test(String(st.text || ""));
+      if (oom) {
+        return lang === "en"
+          ? "Model ran out of memory on this device. Tap AI to retry with a lighter model."
+          : "本机内存不足，模型已卸载。请再点 AI，将改用更轻量模型。";
+      }
       return lang === "en"
         ? `Model error: ${st.text || "failed"}. Tap AI to retry.`
         : `模型异常：${st.text || "失败"}。可再点 AI 重试。`;
