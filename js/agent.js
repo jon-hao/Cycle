@@ -1,21 +1,96 @@
-/** Cycle Agent 对话弹窗（仅内存，不写 localStorage） */
+/**
+ * Cycle Agent 对话弹窗
+ * 持久化：localStorage（多会话线程）。未登录不走线上 DB——Agent 无强制账号，
+ * 本地即可保证同一会话上下文；新建对话开新线程，刷新不丢。
+ */
 window.CycleAgent = (function () {
-  let memMsgs = [];
+  const STORE_KEY = "cycle.agent.v1";
+  const MAX_THREADS = 12;
+  const MAX_MSGS = 80;
   let statusUnsub = null;
-  /** Pollinations 免费档约 45s/IP；本地节流避免连点 */
+  /** 生图节流：随 provider 变化（GrexLabs ~8s，Pollinations ~45s） */
   let lastImageAt = 0;
-  const IMAGE_COOLDOWN_MS = 46000;
+  let imageCooldownMs = 8000;
+
+  function blankThread() {
+    return {
+      id: "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      title: "",
+      updatedAt: Date.now(),
+      msgs: [],
+    };
+  }
+
+  function loadStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const data = JSON.parse(raw);
+        if (data && Array.isArray(data.threads) && data.threads.length) {
+          if (!data.activeId || !data.threads.some((t) => t.id === data.activeId)) {
+            data.activeId = data.threads[0].id;
+          }
+          return data;
+        }
+      }
+    } catch (_) {}
+    const t = blankThread();
+    return { activeId: t.id, threads: [t] };
+  }
+
+  function persistStore(store) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(store));
+    } catch (_) {}
+  }
+
+  let store = loadStore();
+
+  function activeThread() {
+    let t = store.threads.find((x) => x.id === store.activeId);
+    if (!t) {
+      t = store.threads[0] || blankThread();
+      if (!store.threads.length) store.threads = [t];
+      store.activeId = t.id;
+    }
+    return t;
+  }
 
   function load() {
-    return memMsgs.slice();
+    return activeThread().msgs.slice();
   }
 
   function save(msgs) {
-    memMsgs = (msgs || []).slice(-80);
+    const t = activeThread();
+    t.msgs = (msgs || []).slice(-MAX_MSGS);
+    t.updatedAt = Date.now();
+    if (!t.title) {
+      const firstUser = t.msgs.find((m) => m.role === "user" && m.content);
+      if (firstUser) t.title = String(firstUser.content).replace(/\s+/g, " ").slice(0, 28);
+    }
+    persistStore(store);
   }
 
   function clear() {
-    memMsgs = [];
+    const t = activeThread();
+    t.msgs = [];
+    t.title = "";
+    t.updatedAt = Date.now();
+    persistStore(store);
+  }
+
+  /** 新建对话：归档当前线程，开空白线程 */
+  function newChat() {
+    const cur = activeThread();
+    if (!cur.msgs.length) return false;
+    const n = blankThread();
+    store.threads.unshift(n);
+    store.activeId = n.id;
+    if (store.threads.length > MAX_THREADS) {
+      store.threads = store.threads.slice(0, MAX_THREADS);
+    }
+    persistStore(store);
+    return true;
   }
 
   function escapeHtml(s) {
@@ -27,7 +102,7 @@ window.CycleAgent = (function () {
           .replace(/>/g, "&gt;");
   }
 
-  function pendingLabel(stage, lang) {
+  function pendingLabel(stage, lang, waitSec) {
     const en = lang === "en";
     const tw = lang === "zh-TW";
     if (stage === "search") {
@@ -35,6 +110,14 @@ window.CycleAgent = (function () {
     }
     if (stage === "quote") {
       return en ? "Fetching live quotes" : tw ? "拉取即時行情中" : "拉取即时行情中";
+    }
+    if (stage === "image-wait") {
+      const s = Math.max(1, Number(waitSec) || 1);
+      return en
+        ? `Image cooldown · ${s}s`
+        : tw
+          ? `生圖冷卻中 · ${s}s`
+          : `生图冷却中 · ${s}s`;
     }
     if (stage === "image") {
       return en ? "Generating image" : tw ? "生成圖片中" : "生成图片中";
@@ -45,12 +128,17 @@ window.CycleAgent = (function () {
   function formatMsg(m) {
     if (m && m.pending) {
       const lang = (window.CycleState && window.CycleState.lang) || "zh";
-      return `<span class="agent-pending" data-stage="${escapeHtml(m.pending)}"><span class="agent-pending-dot" aria-hidden="true"></span><span class="agent-pending-text">${escapeHtml(pendingLabel(m.pending, lang))}</span><span class="agent-pending-ellipsis" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
+      const label = pendingLabel(m.pending, lang, m.waitSec);
+      return `<span class="agent-pending" data-stage="${escapeHtml(m.pending)}"><span class="agent-pending-dot" aria-hidden="true"></span><span class="agent-pending-text">${escapeHtml(label)}</span><span class="agent-pending-ellipsis" aria-hidden="true"><i></i><i></i><i></i></span></span>`;
     }
     if (m.role === "assistant" && window.CycleMD) {
       return window.CycleMD.render(m.content);
     }
     return escapeHtml(m.content);
+  }
+
+  function sleep(ms) {
+    return new Promise((r) => setTimeout(r, ms));
   }
 
   function contextSnippet() {
@@ -87,7 +175,8 @@ window.CycleAgent = (function () {
         return [
           "You are Cycle Agent. User wants drivers/factors, not a raw quote dump.",
           "LIVE QUOTE is only the spot level; lead with 3-5 drivers from LIVE SEARCH.",
-          "Never invent prices. Short Markdown. No trade calls. No confirmation questions.",
+          "Use real Markdown: `- **Title**: detail` on separate lines, blank line between items. Never use • or ——.",
+          "Never invent prices. No trade calls. No confirmation questions.",
         ].join(" ");
       }
       if (price) {
@@ -108,7 +197,8 @@ window.CycleAgent = (function () {
         return [
           "你是 Cycle Agent。用戶要驅動/因素，不是只報價。",
           "即時行情只作點位；重點用聯網檢索列出 3–5 個關鍵驅動。",
-          "禁止編造價格。簡短 Markdown。不要喊買賣，不要反問。",
+          "必須用標準 Markdown：每行 `- **標題**：說明`，條目之間空一行；禁止用 • 或 ——。",
+          "禁止編造價格。不要喊買賣，不要反問。",
         ].join("");
       }
       if (price) {
@@ -128,7 +218,8 @@ window.CycleAgent = (function () {
       return [
         "你是 Cycle Agent。用户要驱动/因素，不是只报价。",
         "即时行情只作点位；重点用联网检索列出 3–5 个关键驱动。",
-        "禁止编造价格。简短 Markdown。不要喊买卖，不要反问。",
+        "必须用标准 Markdown：每行 `- **标题**：说明`，条目之间空一行；禁止用 • 或 ——。",
+        "禁止编造价格。不要喊买卖，不要反问。",
       ].join("");
     }
     if (price) {
@@ -200,16 +291,38 @@ window.CycleAgent = (function () {
     );
   }
 
-  /** 从用户句 / 上文抽出生图主题 */
+  function isReferentialImageAsk(q) {
+    return /来表达|來表達|表达一下|表達一下|表达这|表達這|根据上面|根據上面|上面的|刚才|剛才|这个分析|這個分析|上述|据此|據此|visualize\s*(this|that|it)|illustrate\s*(this|that|it)|express\s*(this|that|it)|based on (the )?(above|that|previous)|image (for|of) (this|that)/i.test(
+      String(q || "")
+    );
+  }
+
+  function distillThemes(text) {
+    const src = String(text || "");
+    const points = [];
+    const boldRe = /\*\*([^*]{2,40})\*\*/g;
+    let m;
+    while ((m = boldRe.exec(src)) && points.length < 6) {
+      const p = m[1].replace(/[:：].*$/, "").trim();
+      if (p && !points.includes(p)) points.push(p);
+    }
+    if (points.length < 2) {
+      const lineRe = /(?:^|\n)\s*(?:[-*•●]|\d+[./、．])\s*\*?\*?([^\n*]{2,40})/g;
+      while ((m = lineRe.exec(src)) && points.length < 6) {
+        const p = m[1].replace(/[:：].*$/, "").replace(/\*+/g, "").trim();
+        if (p && !points.includes(p)) points.push(p);
+      }
+    }
+    return points;
+  }
+
+  /** 结合整段对话抽生图主题（指代句优先用上文分析） */
   function extractImagePrompt(q, priorUser, priorAssistant) {
     let t = String(q || "").trim();
     t = t
+      .replace(/^(帮我|幫我|请|請|给我|給我|麻烦|麻煩)?\s*/i, "")
       .replace(
-        /^(帮我|幫我|请|請|给我|給我|麻烦|麻煩)?\s*/i,
-        ""
-      )
-      .replace(
-        /生成|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出[一张張]|发[张張]|發[张張]|来[张張]|來[张張]|一张|一張|照片|图片|圖片|相片|图画|圖畫|的照片|的图片|的圖片|吧+|please|can you|could you|generate|draw|create|make|show me|an image of|a picture of|a photo of|image of|picture of|photo of|an? |the /gi,
+        /生成|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出[一张張]|发[张張]|發[张張]|来[张張]|來[张張]|一张|一張|照片|图片|圖片|相片|图画|圖畫|的照片|的图片|的圖片|来表达|來表達|表达一下|表達一下|吧+|please|can you|could you|generate|draw|create|make|show me|an image of|a picture of|a photo of|image of|picture of|photo of|visualize|illustrate|express|an? |the /gi,
         " "
       )
       .replace(/\s+/g, " ")
@@ -218,32 +331,64 @@ window.CycleAgent = (function () {
     const weak =
       !t ||
       t.length < 2 ||
-      /^(有吗|有嗎|吗|嗎|呢|啊|呀|哦|喔|嗯|图|圖|图片|圖片|照片)$/i.test(t) ||
+      isReferentialImageAsk(q) ||
+      /^(有吗|有嗎|吗|嗎|呢|啊|呀|哦|喔|嗯|图|圖|图片|圖片|照片|表达|表達)$/i.test(t) ||
       /看不到|看不见|看不見|显示不|顯示不|打不开|打不開/i.test(t);
 
     if (weak) {
-      const fromUser = String(priorUser || "")
-        .replace(/^(我在|我想|请|請|帮我|幫我)/, "")
-        .replace(/给我推荐|給我推薦|推荐一些|推薦一些|recommend/gi, " ")
+      const themes = distillThemes(priorAssistant);
+      const topic = String(priorUser || "")
         .replace(/\s+/g, " ")
-        .trim();
-      if (fromUser && fromUser.length >= 2 && fromUser.length <= 80) {
-        t = fromUser;
-      } else {
-        const asst = String(priorAssistant || "");
-        const firstBullet = asst.match(/(?:^|\n)\s*(?:[-*]|\d+\.)\s*\*?\*?([^\n*]+)/);
-        if (firstBullet && firstBullet[1]) {
-          t = firstBullet[1].replace(/\*+/g, "").trim().slice(0, 60);
-        }
+        .trim()
+        .slice(0, 100);
+      if (themes.length) {
+        return {
+          label: themes.slice(0, 3).join(" · "),
+          promptParts: { topic, themes },
+          contextual: true,
+        };
+      }
+      if (topic.length >= 2) {
+        return { label: topic.slice(0, 36), promptParts: { topic, themes: [] }, contextual: true };
       }
     }
-    return String(t || "").trim().slice(0, 160);
+    return {
+      label: String(t || "").trim().slice(0, 80),
+      promptParts: { topic: String(t || "").trim(), themes: [] },
+      contextual: false,
+    };
   }
 
-  function enhanceImagePrompt(subject, lang) {
-    const s = String(subject || "").trim();
+  function enhanceImagePrompt(extracted, lang) {
+    const parts = (extracted && extracted.promptParts) || {};
+    const topic = parts.topic || (extracted && extracted.label) || "";
+    const themes = parts.themes || [];
+    if (extracted && extracted.contextual && (themes.length || topic)) {
+      const themeStr = themes.join(lang === "en" ? ", " : "、");
+      if (lang === "en") {
+        return [
+          "Conceptual editorial illustration / symbolic infographic",
+          topic ? `about: ${topic}` : "",
+          themeStr ? `key themes: ${themeStr}` : "",
+          "finance/market mood, clean composition, no random flowers or unrelated nature photos, no readable fake charts",
+        ]
+          .filter(Boolean)
+          .join(", ");
+      }
+      return [
+        "概念编辑插画 / 象征性信息图",
+        topic ? `主题：${topic}` : "",
+        themeStr ? `要点：${themeStr}` : "",
+        "财经市场氛围，构图干净，不要无关风景花卉，不要伪造可读图表文字",
+      ]
+        .filter(Boolean)
+        .join("，");
+    }
+    const s = String((extracted && extracted.label) || topic || "").trim();
     if (!s) return lang === "en" ? "a clear detailed photograph" : "一张清晰的写实照片";
-    if (/photo|photograph|realistic|摄影|寫實|写实|照片/i.test(s)) return s;
+    if (/photo|photograph|realistic|摄影|寫實|写实|照片|插画|插畫|信息图|infographic/i.test(s)) {
+      return s;
+    }
     return lang === "en"
       ? `${s}, realistic photo, natural light, high detail`
       : `${s}，写实照片，自然光，高清细节`;
@@ -263,15 +408,21 @@ window.CycleAgent = (function () {
       .trim();
   }
 
-  function buildImageReply(subject, url, lang) {
-    const label = subject || (lang === "en" ? "Generated image" : "生成的图片");
+  function buildImageReply(label, url, lang, provider) {
+    const title = label || (lang === "en" ? "Generated image" : "生成的图片");
+    const via =
+      provider && provider !== "grexlabs"
+        ? lang === "en"
+          ? ` · via ${provider}`
+          : ` · ${provider}`
+        : "";
     if (lang === "en") {
-      return `Here is a generated image for **${label}**:\n\n![${label}](${url})\n\n_AI-generated · may take a few seconds to load._`;
+      return `Here is a generated image for **${title}**:\n\n![${title}](${url})\n\n_AI-generated${via} · may take a few seconds to load._`;
     }
     if (lang === "zh-TW") {
-      return `這是 **${label}** 的生成圖：\n\n![${label}](${url})\n\n_AI 生成 · 載入可能需幾秒。_`;
+      return `這是 **${title}** 的生成圖：\n\n![${title}](${url})\n\n_AI 生成${via} · 載入可能需幾秒。_`;
     }
-    return `这是 **${label}** 的生成图：\n\n![${label}](${url})\n\n_AI 生成 · 加载可能需几秒。_`;
+    return `这是 **${title}** 的生成图：\n\n![${title}](${url})\n\n_AI 生成${via} · 加载可能需几秒。_`;
   }
 
   /**
@@ -593,16 +744,21 @@ window.CycleAgent = (function () {
     const analysisQ = !!(opts && opts.analysisQuestion);
     const skipBoard = !!(opts && opts.skipBoard) || openQ;
     let history = msgs
-      .filter((m) => m.role === "user" || m.role === "assistant")
+      .filter((m) => (m.role === "user" || m.role === "assistant") && !m.pending)
       .slice(0, -1);
-    if (priceQ || openQ || analysisQ || isMetaConnectivity(q)) {
+    if (isMetaConnectivity(q) || priceQ) {
+      // 报价/元问题：只要最近用户句，避免旧分析污染
       history = history.filter((m) => m.role === "user").slice(-2);
     } else {
-      history = history.slice(-6);
+      // open/analysis：保留多轮 user+assistant，保证会话上下文
+      history = history.slice(openQ || analysisQ ? -10 : -8);
     }
     history = history.map((m) => ({
       role: m.role === "assistant" ? "assistant" : "user",
-      content: String(m.content || "").slice(0, 400),
+      content: String(m.content || "").slice(
+        0,
+        m.role === "assistant" ? 1200 : 500
+      ),
     }));
 
     const board =
@@ -634,8 +790,8 @@ window.CycleAgent = (function () {
         : "请用 Markdown 直接回答这个问题。有联网检索就用。不要要求期货代码。禁止复读。"
       : analysisQ
         ? lang === "en"
-          ? "Answer with 3-5 key drivers from LIVE SEARCH. Quote is context only — never reply with only one price line."
-          : "请根据联网检索列出 3–5 个关键驱动。行情只作点位背景，禁止只回一行价格。"
+          ? "Answer with 3-5 key drivers from LIVE SEARCH as Markdown list lines `- **Title**: detail`. Quote is context only — never reply with only one price line. No • or ——."
+          : "请根据联网检索列出 3–5 个关键驱动；每条单独一行，格式 `- **标题**：说明`。行情只作点位背景。禁止 • / ——，禁止只回一行价格。"
         : lang === "en"
           ? "Answer now in Markdown. Prefer LIVE blocks. Never invent prices. No repeated sentences."
           : "请立刻用 Markdown 作答。优先采用 LIVE/即时行情。禁止编造价格。禁止复读。";
@@ -710,7 +866,10 @@ window.CycleAgent = (function () {
         <div class="agent-head">
           <h2 class="card-title">${window.t("agentTitle")}</h2>
           <div class="agent-actions">
-            <button type="button" class="btn tiny" id="agentClear">${window.t(
+            <button type="button" class="btn tiny" id="agentNew">${window.t(
+              "newChat"
+            )}</button>
+            <button type="button" class="btn tiny ghost" id="agentClear">${window.t(
               "clearChat"
             )}</button>
             <button type="button" class="icon-btn" data-close aria-label="${window.t(
@@ -741,9 +900,19 @@ window.CycleAgent = (function () {
       sheet.querySelectorAll("[data-close]").forEach((b) => {
         b.addEventListener("click", close);
       });
+      const newBtn = sheet.querySelector("#agentNew");
+      if (newBtn) {
+        newBtn.addEventListener("click", () => {
+          if (busy) return;
+          newChat();
+          msgs = load();
+          paint();
+        });
+      }
       const clearBtn = sheet.querySelector("#agentClear");
       if (clearBtn) {
         clearBtn.addEventListener("click", () => {
+          if (busy) return;
           clear();
           msgs = [];
           paint();
@@ -810,42 +979,64 @@ window.CycleAgent = (function () {
           } else if (intent === "chat") {
             reply = chatGreetingReply(lang);
           } else if (intent === "image") {
-            setPending("image");
             const priorUser = [...msgs]
               .reverse()
               .find((m) => m.role === "user" && m.content && m.content !== q);
-            const subject = extractImagePrompt(
+            const extracted = extractImagePrompt(
               q,
               priorUser && priorUser.content,
               priorAssistant && priorAssistant.content
             );
-            const waitMs = lastImageAt
-              ? IMAGE_COOLDOWN_MS - (Date.now() - lastImageAt)
-              : 0;
-            if (waitMs > 1000) {
-              const sec = Math.ceil(waitMs / 1000);
-              reply =
-                lang === "en"
-                  ? `Image generation is pacing (~45s). Please retry in about **${sec}s**. Subject queued: **${subject || "your request"}**.`
-                  : lang === "zh-TW"
-                    ? `生圖有約 45 秒間隔，請約 **${sec}** 秒後再試。主題：**${subject || "你的描述"}**。`
-                    : `生图有约 45 秒间隔，请约 **${sec}** 秒后再试。主题：**${subject || "你的描述"}**。`;
-            } else if (
-              !subject ||
-              !window.CycleAPI ||
-              !window.CycleAPI.generateImageUrl
+            if (
+              !extracted.label &&
+              !(extracted.promptParts && extracted.promptParts.topic)
             ) {
               reply =
                 lang === "en"
-                  ? "Tell me what to draw, e.g. “generate a photo of Cantonese morning tea”."
+                  ? "Tell me what to draw, or ask after an analysis — e.g. “generate an image to express this”."
                   : lang === "zh-TW"
-                    ? "請告訴我要畫什麼，例如「生成一張廣東早茶照片」。"
-                    : "请告诉我要画什么，例如「生成一张广东早茶照片」。";
+                    ? "請告訴我要畫什麼，或在分析後說「生成一張圖來表達」。"
+                    : "请告诉我要画什么，或在分析后说「生成一张图来表达」。";
+            } else if (!window.CycleAPI || !window.CycleAPI.generateImage) {
+              reply =
+                lang === "en"
+                  ? "Image generation is unavailable in this session."
+                  : "当前会话无法生成图片。";
             } else {
-              const prompt = enhanceImagePrompt(subject, lang);
-              const url = window.CycleAPI.generateImageUrl(prompt);
-              lastImageAt = Date.now();
-              reply = buildImageReply(subject, url, lang);
+              // 本轮内消化冷却：倒计时展示，到点再生成
+              while (lastImageAt) {
+                const waitMs = imageCooldownMs - (Date.now() - lastImageAt);
+                if (waitMs <= 400) break;
+                const sec = Math.ceil(waitMs / 1000);
+                msgs[msgs.length - 1] = {
+                  role: "assistant",
+                  pending: "image-wait",
+                  waitSec: sec,
+                  content: pendingLabel("image-wait", lang, sec),
+                  at: Date.now(),
+                };
+                save(msgs);
+                paint();
+                await sleep(Math.min(1000, waitMs));
+              }
+              setPending("image");
+              const prompt = enhanceImagePrompt(extracted, lang);
+              const result = await window.CycleAPI.generateImage(prompt);
+              if (!result || !result.url) {
+                reply =
+                  lang === "en"
+                    ? "Image generation failed this round. Please try again shortly."
+                    : "这一轮生图失败，请稍后再试。";
+              } else {
+                lastImageAt = Date.now();
+                imageCooldownMs = Number(result.cooldownMs) || 8000;
+                reply = buildImageReply(
+                  extracted.label,
+                  result.url,
+                  lang,
+                  result.provider
+                );
+              }
             }
           } else if (intent === "price" && quoteReply) {
             reply = quoteReply;
@@ -1081,5 +1272,5 @@ window.CycleAgent = (function () {
     sheet.innerHTML = "";
   }
 
-  return { open, close, clear, load };
+  return { open, close, clear, newChat, load };
 })();

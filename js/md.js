@@ -162,6 +162,18 @@ window.CycleMD = (function () {
     });
   }
 
+  /** 模型常吐的「伪 Markdown」：圆点列表、破折号分隔、中文序号 */
+  function normalizeLooseMarkdown(raw) {
+    let s = String(raw || "").replace(/\r\n/g, "\n");
+    s = s.replace(/^[ \t]*[•●◦▪▸►]\s+/gm, "- ");
+    s = s.replace(/^[ \t]*[—–﹣－]{2,}[ \t]*$/gm, "---");
+    s = s.replace(/^[ \t]*(\d+)[、．]\s+/gm, "$1. ");
+    // 同一段里挤在一起的 "• **标题**" → 换行列表
+    s = s.replace(/([^\n])\s+[•●]\s+(?=\*\*)/g, "$1\n- ");
+    s = s.replace(/\n{3,}/g, "\n\n");
+    return s;
+  }
+
   /** 把模型偶发吐出的 HTML 收成 Markdown，再走安全渲染 */
   function normalizeModelMarkup(raw) {
     let s = String(raw || "").replace(/\r\n/g, "\n");
@@ -226,7 +238,9 @@ window.CycleMD = (function () {
   }
 
   function render(raw) {
-    const src = normalizeModelMarkup(String(raw || "").replace(/\r\n/g, "\n")).trim();
+    const src = normalizeLooseMarkdown(
+      normalizeModelMarkup(String(raw || "").replace(/\r\n/g, "\n"))
+    ).trim();
     if (!src) return "";
 
     // 抽出 fenced code，整块不参与其它解析
@@ -423,5 +437,11 @@ window.CycleMD = (function () {
     return out.join("");
   }
 
-  return { escapeHtml, render, inline, normalizeModelMarkup };
+  return {
+    escapeHtml,
+    render,
+    inline,
+    normalizeModelMarkup,
+    normalizeLooseMarkdown,
+  };
 })();

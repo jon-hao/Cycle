@@ -1219,8 +1219,7 @@ window.CycleAPI = (function () {
   }
 
   /**
-   * 文生图 URL（Pollinations Classic，免密钥；浏览器 <img> 直载）。
-   * 免费档约每 IP 45s 一张；同 prompt+seed 会缓存。
+   * Pollinations Classic 直链（免密钥；免费档约 45s/IP 一张）。
    */
   function generateImageUrl(prompt, opts) {
     const raw = String(prompt || "").trim().slice(0, 320);
@@ -1232,12 +1231,57 @@ window.CycleAPI = (function () {
       o.seed != null && Number.isFinite(Number(o.seed))
         ? Math.floor(Number(o.seed))
         : Math.floor(Math.random() * 1e9);
-    const path = encodeURIComponent(raw).replace(/%20/g, "%20");
+    const path = encodeURIComponent(raw);
     return (
       "https://image.pollinations.ai/prompt/" +
       path +
       `?width=${w}&height=${h}&seed=${seed}&safe=true`
     );
+  }
+
+  /**
+   * 文生图：优先 GrexLabs（免密钥 POST，质量更好），失败回退 Pollinations。
+   * 返回 { url, provider, cooldownMs }。
+   */
+  async function generateImage(prompt, opts) {
+    const raw = String(prompt || "").trim().slice(0, 400);
+    if (!raw) return null;
+    const o = opts || {};
+    const size = o.size || "1024x1024";
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 55000);
+      const res = await fetch("https://www.grexlabs.in/api/v1/images/generations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: raw,
+          n: 1,
+          size,
+          response_format: "url",
+        }),
+        signal: ctrl.signal,
+        credentials: "omit",
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        const row = data && data.data && data.data[0];
+        const url = row && row.url;
+        if (url && /^https?:\/\//i.test(url)) {
+          return {
+            url,
+            provider: data.provider || "grexlabs",
+            cooldownMs: 8000,
+          };
+        }
+      }
+    } catch (_) {}
+
+    const url = generateImageUrl(raw, o);
+    if (!url) return null;
+    return { url, provider: "pollinations", cooldownMs: 46000 };
   }
 
   return {
@@ -1247,6 +1291,7 @@ window.CycleAPI = (function () {
     clearNewsMemo,
     searchWeb,
     generateImageUrl,
+    generateImage,
     searchAssets,
     fetchAssetHistory,
     getRelationPins,
