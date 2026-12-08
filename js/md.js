@@ -1,6 +1,6 @@
 /**
  * Markdown → 安全 HTML（AI 分析 / Agent 回复）
- * 支持：标题、加粗/斜体、行内代码、代码块、列表、引用、链接、分隔线、表格、段落
+ * 支持：标题、加粗/斜体、行内代码、代码块、列表、引用、链接、图片、分隔线、表格、段落
  * 模型偶发输出的 HTML 表格/列表等会先归一成 Markdown，再安全渲染
  */
 window.CycleMD = (function () {
@@ -10,6 +10,30 @@ window.CycleMD = (function () {
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  /** 仅允许 http(s) 真图链；丢掉 example.com / placeholder 等假地址 */
+  function isSafeImageUrl(raw) {
+    try {
+      const href = String(raw || "").replace(/&amp;/gi, "&").trim();
+      const url = new URL(href);
+      if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+      const host = url.hostname.toLowerCase();
+      if (
+        host === "example.com" ||
+        host === "example.org" ||
+        host === "example.net" ||
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        /\.example\.(com|org|net)$/i.test(host) ||
+        /placeholder|fake[-]?img|via\.placeholder/i.test(host + url.pathname)
+      ) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function decodeBasicEntities(s) {
@@ -174,6 +198,14 @@ window.CycleMD = (function () {
     s = s.replace(/`([^`\n]+?)`/g, (_, c) => {
       codes.push(c);
       return `\u0000C${codes.length - 1}\u0000`;
+    });
+    // 图片 ![alt](url) — 必须在普通链接之前
+    s = s.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (_, alt, u) => {
+      if (!isSafeImageUrl(u)) {
+        return alt ? `<span class="md-img-missing">${alt}</span>` : "";
+      }
+      const safe = escapeHtml(u);
+      return `<img class="md-img" src="${safe}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer" />`;
     });
     // 链接 [text](url)
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => {

@@ -2,6 +2,9 @@
 window.CycleAgent = (function () {
   let memMsgs = [];
   let statusUnsub = null;
+  /** Pollinations 免费档约 45s/IP；本地节流避免连点 */
+  let lastImageAt = 0;
+  const IMAGE_COOLDOWN_MS = 46000;
 
   function load() {
     return memMsgs.slice();
@@ -32,6 +35,9 @@ window.CycleAgent = (function () {
     }
     if (stage === "quote") {
       return en ? "Fetching live quotes" : tw ? "拉取即時行情中" : "拉取即时行情中";
+    }
+    if (stage === "image") {
+      return en ? "Generating image" : tw ? "生成圖片中" : "生成图片中";
     }
     return en ? "Thinking" : tw ? "思考中" : "思考中";
   }
@@ -94,6 +100,7 @@ window.CycleAgent = (function () {
         "You are Cycle Agent, a capable general assistant for ANY question: travel, weather, knowledge, coding help, life, and markets.",
         "You are NOT limited to futures or macro. Never refuse by saying you only do quotes, and never ask for tickers like GC=F unless the user wants a price.",
         "Prefer LIVE SEARCH when provided; otherwise answer helpfully from the question. Short Markdown only — never HTML/CSS. No trade calls. No confirmation questions.",
+        "Never invent image URLs (no example.com, no fake ![ ]( )). Image generation is handled by the system, not by you inventing links.",
       ].join(" ");
     }
     if (lang === "zh-TW") {
@@ -114,6 +121,7 @@ window.CycleAgent = (function () {
         "你是 Cycle Agent，通用助手，要能回答任何問題：出行、天氣、知識、代碼、生活、市場都行。",
         "你不限於期貨/宏觀。禁止說自己只做行情，也禁止主動要求 GC=F 這類代碼（除非用戶在問價格）。",
         "有「聯網檢索」就優先用；否則就問題本身盡力回答。只用簡短 Markdown，禁止 HTML/CSS。不要喊買賣，不要反問。",
+        "禁止編造圖片連結（禁止 example.com、禁止瞎寫 ![ ]( )）。生圖由系統處理，不要自己捏 URL。",
       ].join("");
     }
     if (analysis) {
@@ -133,6 +141,7 @@ window.CycleAgent = (function () {
       "你是 Cycle Agent，通用助手，要能回答任何问题：出行、天气、知识、代码、生活、市场都行。",
       "你不限于期货/宏观。禁止说自己只做行情，也禁止主动要求 GC=F 这类代码（除非用户在问价格）。",
       "有「联网检索」就优先用；否则就问题本身尽力回答。只用简短 Markdown，禁止 HTML/CSS。不要喊买卖，不要反问。",
+      "禁止编造图片链接（禁止 example.com、禁止瞎写 ![ ]( )）。生图由系统处理，不要自己捏 URL。",
     ].join("");
   }
 
@@ -183,13 +192,96 @@ window.CycleAgent = (function () {
     return t.length <= 20 || /^(查一下|看看|帮我看|幫我看)?\s*(比特币|比特幣|黄金|黃金|白银|原油|BTC|gold).{0,6}$/i.test(t);
   }
 
+  function wantsImage(q) {
+    const t = String(q || "").trim();
+    if (!t) return false;
+    return /生成.*(图|圖|照片|相片|画|畫)|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出[一张張]图|出[一张張]圖|发[张張]图|發[张張]圖|来[张張]图|來[张張]圖|有图片吗|有圖片嗎|看不到图片|看不到圖片|看不见图片|看不見圖片|图片呢|圖片呢|看下.*图|看下.*圖|show\s*(me\s*)?(an?\s*)?(image|picture|photo)|generate\s*(an?\s*)?(image|picture|photo)|draw\s*(me\s*)?(an?\s*)?(image|picture|photo)|create\s*(an?\s*)?(image|picture|photo)|make\s*(me\s*)?(an?\s*)?(image|picture|photo)|picture\s+of|photo\s+of|an?\s+image\s+of/i.test(
+      t
+    );
+  }
+
+  /** 从用户句 / 上文抽出生图主题 */
+  function extractImagePrompt(q, priorUser, priorAssistant) {
+    let t = String(q || "").trim();
+    t = t
+      .replace(
+        /^(帮我|幫我|请|請|给我|給我|麻烦|麻煩)?\s*/i,
+        ""
+      )
+      .replace(
+        /生成|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出[一张張]|发[张張]|發[张張]|来[张張]|來[张張]|一张|一張|照片|图片|圖片|相片|图画|圖畫|的照片|的图片|的圖片|吧+|please|can you|could you|generate|draw|create|make|show me|an image of|a picture of|a photo of|image of|picture of|photo of|an? |the /gi,
+        " "
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const weak =
+      !t ||
+      t.length < 2 ||
+      /^(有吗|有嗎|吗|嗎|呢|啊|呀|哦|喔|嗯|图|圖|图片|圖片|照片)$/i.test(t) ||
+      /看不到|看不见|看不見|显示不|顯示不|打不开|打不開/i.test(t);
+
+    if (weak) {
+      const fromUser = String(priorUser || "")
+        .replace(/^(我在|我想|请|請|帮我|幫我)/, "")
+        .replace(/给我推荐|給我推薦|推荐一些|推薦一些|recommend/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (fromUser && fromUser.length >= 2 && fromUser.length <= 80) {
+        t = fromUser;
+      } else {
+        const asst = String(priorAssistant || "");
+        const firstBullet = asst.match(/(?:^|\n)\s*(?:[-*]|\d+\.)\s*\*?\*?([^\n*]+)/);
+        if (firstBullet && firstBullet[1]) {
+          t = firstBullet[1].replace(/\*+/g, "").trim().slice(0, 60);
+        }
+      }
+    }
+    return String(t || "").trim().slice(0, 160);
+  }
+
+  function enhanceImagePrompt(subject, lang) {
+    const s = String(subject || "").trim();
+    if (!s) return lang === "en" ? "a clear detailed photograph" : "一张清晰的写实照片";
+    if (/photo|photograph|realistic|摄影|寫實|写实|照片/i.test(s)) return s;
+    return lang === "en"
+      ? `${s}, realistic photo, natural light, high detail`
+      : `${s}，写实照片，自然光，高清细节`;
+  }
+
+  function scrubFakeImages(text) {
+    return String(text || "")
+      .replace(
+        /!\[[^\]]*\]\(\s*https?:\/\/(?:www\.)?example\.(?:com|org|net)[^)]*\)/gi,
+        ""
+      )
+      .replace(
+        /!\[[^\]]*\]\(\s*https?:\/\/[^)]*(?:placeholder|fake[-]?img)[^)]*\)/gi,
+        ""
+      )
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function buildImageReply(subject, url, lang) {
+    const label = subject || (lang === "en" ? "Generated image" : "生成的图片");
+    if (lang === "en") {
+      return `Here is a generated image for **${label}**:\n\n![${label}](${url})\n\n_AI-generated · may take a few seconds to load._`;
+    }
+    if (lang === "zh-TW") {
+      return `這是 **${label}** 的生成圖：\n\n![${label}](${url})\n\n_AI 生成 · 載入可能需幾秒。_`;
+    }
+    return `这是 **${label}** 的生成图：\n\n![${label}](${url})\n\n_AI 生成 · 加载可能需几秒。_`;
+  }
+
   /**
    * 默认 open：接住任何提问。
-   * 仅在明确报价 / 驱动分析 / 寒暄 / 联网元问题 时特化。
+   * 仅在明确报价 / 驱动分析 / 寒暄 / 联网元问题 / 生图 时特化。
    */
   function classifyIntent(q) {
     if (isMetaConnectivity(q)) return "meta";
     if (isGreeting(q)) return "chat";
+    if (wantsImage(q)) return "image";
     if (wantsDriverAnalysis(q)) return "analysis";
     if (isPriceQuestion(q) || isBareAssetAsk(q)) return "price";
     return "open";
@@ -710,13 +802,51 @@ window.CycleAgent = (function () {
             reply =
               lang === "en"
                 ? online
-                  ? "Yes — ask anything. I use live quotes for prices, and web search for everything else (travel, weather, knowledge, drivers)."
+                  ? "Yes — ask anything. Live quotes for prices, web search for other topics, and I can generate images when you ask."
                   : "Quote/search APIs are not available in this session."
                 : online
-                  ? "可以，什么都能问。报价走即时行情；其它问题走联网检索；驱动分析会检索因素，行情只作点位背景。"
+                  ? "可以，什么都能问。报价走即时行情；其它走联网检索；要图可以说「生成一张…」，我会直接出图。"
                   : "当前会话里行情/检索接口不可用。";
           } else if (intent === "chat") {
             reply = chatGreetingReply(lang);
+          } else if (intent === "image") {
+            setPending("image");
+            const priorUser = [...msgs]
+              .reverse()
+              .find((m) => m.role === "user" && m.content && m.content !== q);
+            const subject = extractImagePrompt(
+              q,
+              priorUser && priorUser.content,
+              priorAssistant && priorAssistant.content
+            );
+            const waitMs = lastImageAt
+              ? IMAGE_COOLDOWN_MS - (Date.now() - lastImageAt)
+              : 0;
+            if (waitMs > 1000) {
+              const sec = Math.ceil(waitMs / 1000);
+              reply =
+                lang === "en"
+                  ? `Image generation is pacing (~45s). Please retry in about **${sec}s**. Subject queued: **${subject || "your request"}**.`
+                  : lang === "zh-TW"
+                    ? `生圖有約 45 秒間隔，請約 **${sec}** 秒後再試。主題：**${subject || "你的描述"}**。`
+                    : `生图有约 45 秒间隔，请约 **${sec}** 秒后再试。主题：**${subject || "你的描述"}**。`;
+            } else if (
+              !subject ||
+              !window.CycleAPI ||
+              !window.CycleAPI.generateImageUrl
+            ) {
+              reply =
+                lang === "en"
+                  ? "Tell me what to draw, e.g. “generate a photo of Cantonese morning tea”."
+                  : lang === "zh-TW"
+                    ? "請告訴我要畫什麼，例如「生成一張廣東早茶照片」。"
+                    : "请告诉我要画什么，例如「生成一张广东早茶照片」。";
+            } else {
+              const prompt = enhanceImagePrompt(subject, lang);
+              const url = window.CycleAPI.generateImageUrl(prompt);
+              lastImageAt = Date.now();
+              reply = buildImageReply(subject, url, lang);
+            }
           } else if (intent === "price" && quoteReply) {
             reply = quoteReply;
           } else if (window.CycleLLM && window.CycleLLM.chat) {
@@ -832,6 +962,7 @@ window.CycleAgent = (function () {
           ) {
             reply = quoteReply;
           }
+          reply = scrubFakeImages(reply);
         } catch (e) {
           reply = String(e && e.message ? e.message : e);
         }

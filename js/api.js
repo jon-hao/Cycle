@@ -1218,12 +1218,35 @@ window.CycleAPI = (function () {
     newsMemo = { at: 0, items: null };
   }
 
+  /**
+   * 文生图 URL（Pollinations Classic，免密钥；浏览器 <img> 直载）。
+   * 免费档约每 IP 45s 一张；同 prompt+seed 会缓存。
+   */
+  function generateImageUrl(prompt, opts) {
+    const raw = String(prompt || "").trim().slice(0, 320);
+    if (!raw) return "";
+    const o = opts || {};
+    const w = Math.min(768, Math.max(256, Number(o.width) || 768));
+    const h = Math.min(768, Math.max(256, Number(o.height) || 768));
+    const seed =
+      o.seed != null && Number.isFinite(Number(o.seed))
+        ? Math.floor(Number(o.seed))
+        : Math.floor(Math.random() * 1e9);
+    const path = encodeURIComponent(raw).replace(/%20/g, "%20");
+    return (
+      "https://image.pollinations.ai/prompt/" +
+      path +
+      `?width=${w}&height=${h}&seed=${seed}&safe=true`
+    );
+  }
+
   return {
     fetchMacro,
     fetchFearGreed,
     fetchImportantNews,
     clearNewsMemo,
     searchWeb,
+    generateImageUrl,
     searchAssets,
     fetchAssetHistory,
     getRelationPins,

@@ -1995,6 +1995,24 @@ button,
   text-underline-offset: 2px;
 }
 
+.ai-box .md-img,
+.agent-msg .md-img {
+  display: block;
+  max-width: min(100%, 420px);
+  width: 100%;
+  height: auto;
+  margin: 0.65em 0 0.25em;
+  border-radius: 10px;
+  background: var(--line);
+  object-fit: cover;
+}
+
+.ai-box .md-img-missing,
+.agent-msg .md-img-missing {
+  color: var(--muted, #888);
+  font-size: 0.9em;
+}
+
 .kv {
   list-style: none;
   padding: 0;
