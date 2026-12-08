@@ -74,13 +74,22 @@ window.CycleAgent = (function () {
 
   function systemPrompt(lang, intent) {
     const general = intent === "general";
+    const analysis = intent === "analysis";
     if (lang === "en") {
       if (general) {
         return [
           "You are Cycle Agent, a helpful assistant.",
-          "LIVE SEARCH blocks are ground truth for facts (weather, places, definitions).",
-          "Answer the user question directly from LIVE SEARCH. Do not ask for tickers like GC=F.",
+          "LIVE SEARCH is ground truth for weather, travel/flights, places, and daily facts.",
+          "Answer directly from LIVE SEARCH (routes, fares, times if present). Never say you only do futures. Do not ask for tickers like GC=F.",
           "Short Markdown only — never HTML/CSS. No trade calls. No confirmation questions.",
+        ].join(" ");
+      }
+      if (analysis) {
+        return [
+          "You are Cycle Agent, a macro desk assistant.",
+          "User wants drivers/factors, not a raw quote dump.",
+          "Use LIVE QUOTE only as context level; lead with 3-5 key drivers from LIVE SEARCH (rates, USD, risk, flows, regulation, geopolitics as relevant).",
+          "Never invent prices. Short Markdown. No trade calls. No confirmation questions.",
         ].join(" ");
       }
       return [
@@ -95,9 +104,17 @@ window.CycleAgent = (function () {
       if (general) {
         return [
           "你是 Cycle Agent，通用助手。",
-          "「聯網檢索」區塊是事實來源（天氣、地理、常識等）。",
-          "請直接根據檢索回答用戶問題，不要要求期貨代碼（例如 GC=F）。",
+          "「聯網檢索」是天氣、機票/行程、地理等事實來源。",
+          "請直接根據檢索回答（航線、票價、時刻若有就寫出）。不要說自己只做期貨，不要要求 GC=F。",
           "只用簡短 Markdown，禁止 HTML/CSS。不要喊買賣，不要反問。",
+        ].join("");
+      }
+      if (analysis) {
+        return [
+          "你是 Cycle Agent，宏觀助手。",
+          "用戶要的是驅動/因素，不是只報一個價格。",
+          "即時行情只作點位背景；重點用聯網檢索列出 3–5 個關鍵驅動（利率、美元、風險偏好、資金、監管、地緣等）。",
+          "禁止編造價格。簡短 Markdown。不要喊買賣，不要反問。",
         ].join("");
       }
       return [
@@ -111,9 +128,17 @@ window.CycleAgent = (function () {
     if (general) {
       return [
         "你是 Cycle Agent，通用助手。",
-        "「联网检索」区块是事实来源（天气、地理、常识等）。",
-        "请直接根据检索回答用户问题，不要要求期货代码（例如 GC=F）。",
+        "「联网检索」是天气、机票/行程、地理等事实来源。",
+        "请直接根据检索回答（航线、票价、时刻若有就写出）。不要说自己只做期货，不要要求 GC=F。",
         "只用简短 Markdown，禁止 HTML/CSS。不要喊买卖，不要反问。",
+      ].join("");
+    }
+    if (analysis) {
+      return [
+        "你是 Cycle Agent，宏观助手。",
+        "用户要的是驱动/因素，不是只报一个价格。",
+        "即时行情只作点位背景；重点用联网检索列出 3–5 个关键驱动（利率、美元、风险偏好、资金、监管、地缘等）。",
+        "禁止编造价格。简短 Markdown。不要喊买卖，不要反问。",
       ].join("");
     }
     return [
@@ -144,26 +169,50 @@ window.CycleAgent = (function () {
     );
   }
 
-  function isGeneralFactQuestion(q) {
-    const t = String(q || "");
-    if (isPriceQuestion(t) || resolveQuoteSymbols(t).length) return false;
-    if (
-      /宏观|宏觀|美联储|美聯儲|利率决议|股市|期货|期貨|行情|涨跌|漲跌|避险|避險|地缘政治|地緣政治/i.test(
-        t
-      )
-    ) {
-      return false;
-    }
-    return /天气|天氣|气温|氣溫|温度|溫度|下雨|几度|幾度|weather|temperature|人口|首都|海拔|时差|時差|几点|幾點|距离|距離|怎么走|怎麼走|是什么|是什麼|meaning|wikipedia|百科|翻译|翻譯|几点开|營業/i.test(
-      t
+  /** 问的是驱动/原因/怎么看，不是「报个价」 */
+  function wantsDriverAnalysis(q) {
+    return /因素|原因|为什么|為什麼|驱动|驅動|影响|影響|怎么看|怎麼看|分析|下行|上行|利空|利多|压力|壓力|why|factor|driver|catalyst|pressure|what.*(moving|driving)|behind the/i.test(
+      String(q || "")
     );
   }
 
+  function isTravelOrLocalQuestion(q) {
+    return /机票|機票|航班|机票价|高鐵|高铁|火车|火車|酒店|hotel|flight|airfare|ticket|签证|簽證|门票|門票|行程|旅游|旅遊|从.+到.+|廣州.+新加坡|广州.+新加坡/i.test(
+      String(q || "")
+    );
+  }
+
+  function isGeneralFactQuestion(q) {
+    const t = String(q || "");
+    if (isPriceQuestion(t) && !isTravelOrLocalQuestion(t)) return false;
+    if (wantsDriverAnalysis(t)) return false;
+    return (
+      isTravelOrLocalQuestion(t) ||
+      /天气|天氣|气温|氣溫|温度|溫度|下雨|几度|幾度|weather|temperature|人口|首都|海拔|时差|時差|几点|幾點|距离|距離|怎么走|怎麼走|是什么|是什麼|meaning|wikipedia|百科|翻译|翻譯|几点开|營業/i.test(
+        t
+      )
+    );
+  }
+
+  /**
+   * 意图优先级（根因修复）：
+   * analysis > general > price(符号/报价词) > macro
+   * 绝不能「提到比特币」就强制行情直出，否则驱动题会被短路。
+   */
   function classifyIntent(q) {
     if (isMetaConnectivity(q)) return "meta";
-    if (isPriceQuestion(q) || resolveQuoteSymbols(q).length) return "price";
+    if (wantsDriverAnalysis(q)) return "analysis";
     if (isGeneralFactQuestion(q)) return "general";
+    if (isPriceQuestion(q) || resolveQuoteSymbols(q).length) return "price";
     return "macro";
+  }
+
+  function isUnhelpfulReply(text) {
+    const t = String(text || "").trim();
+    if (!t) return true;
+    return /无法获取实时|無法獲取即時|无法获取|無法獲取|currently unavailable|not available in real-?time|没有实时|沒有即時|暂无.*(?:价格|行情|机票)|暫無.*(?:價格|行情|機票)|请稍后再试|請稍後再試|I could not fetch/i.test(
+      t
+    );
   }
 
   /** 从自然语言解析要查的标的 */
@@ -271,16 +320,26 @@ window.CycleAgent = (function () {
     }
     let query = needsWebSearch(q) ? String(q || "").trim() : "";
     if (!query) return { text: "", rows: [] };
-    if (intent === "price" || isPriceQuestion(query)) {
+    if (intent === "price") {
       const syms = resolveQuoteSymbols(query);
       const tip = syms.map((s) => s.symbol).join(" ");
       query =
         lang === "en"
           ? `${query} ${tip} latest price USD today`
           : `${query} ${tip} 最新价格 行情 今日`;
-    } else if (intent === "general") {
+    } else if (intent === "analysis") {
+      const syms = resolveQuoteSymbols(query);
+      const tip = syms.map((s) => s.nameZh || s.symbol).join(" ");
       query =
         lang === "en"
+          ? `${query} ${tip} key drivers factors why down up market today`
+          : `${query} ${tip} 关键驱动 影响因素 为什么 下跌 上涨 市场 今日`;
+    } else if (intent === "general") {
+      query = isTravelOrLocalQuestion(query)
+        ? lang === "en"
+          ? `${query} flights tickets fares schedule today`
+          : `${query} 航班 机票 票价 时刻 今日`
+        : lang === "en"
           ? `${query} today latest`
           : `${query} 今天 最新`;
     }
@@ -306,7 +365,7 @@ window.CycleAgent = (function () {
     }
   }
 
-  /** 模型复读时：直接用检索摘要成答，避免掉进「请用 GC=F」 */
+  /** 模型复读/空话时：直接用检索摘要成答 */
   function answerFromSearch(q, rows, lang) {
     if (!rows || !rows.length) return "";
     const blob = rows
@@ -316,8 +375,7 @@ window.CycleAgent = (function () {
 
     if (/天气|天氣|气温|氣溫|温度|溫度|几度|幾度|weather|temperature/i.test(q)) {
       const temps = [];
-      const re =
-        /(-?\d{1,2}(?:\.\d)?)\s*(?:℃|℉|°\s*[CFcf]|度)/g;
+      const re = /(-?\d{1,2}(?:\.\d)?)\s*(?:℃|℉|°\s*[CFcf]|度)/g;
       let m;
       while ((m = re.exec(blob)) && temps.length < 4) {
         temps.push(m[0].replace(/\s+/g, ""));
@@ -335,8 +393,27 @@ window.CycleAgent = (function () {
       }
     }
 
+    if (isTravelOrLocalQuestion(q)) {
+      const bits = rows
+        .slice(0, 4)
+        .map((r) => {
+          const title = String(r.title || "").trim();
+          const snip = String(r.snippet || "").replace(/\s+/g, " ").trim();
+          if (title && snip) return `- **${title}**：${snip.slice(0, 150)}`;
+          return title || snip ? `- ${(title || snip).slice(0, 160)}` : "";
+        })
+        .filter(Boolean);
+      if (!bits.length) return "";
+      if (en) {
+        return `Live search notes on that trip/route:\n\n${bits.join("\n")}\n\nFares change quickly — confirm on the booking site.`;
+      }
+      return `根据联网检索，与该行程/航线相关的线索：\n\n${bits.join(
+        "\n"
+      )}\n\n机票价格变动快，下单前请以航司/OTA 页面为准。`;
+    }
+
     const bits = rows
-      .slice(0, 3)
+      .slice(0, 4)
       .map((r) => {
         const title = String(r.title || "").trim();
         const snip = String(r.snippet || "").replace(/\s+/g, " ").trim();
@@ -366,6 +443,16 @@ window.CycleAgent = (function () {
       return hasSearch
         ? "已找到检索线索，但没能整理成清楚回答。请换个说法，或稍后再试。"
         : "这一轮没取到可用的联网结果。请稍后再试，或换个问法。";
+    }
+    if (intent === "analysis") {
+      if (lang === "en") {
+        return hasSearch
+          ? "I have search notes on drivers but could not finish a clean ranking. Please ask again in a moment."
+          : "I could not fetch driver search hits this round. Please retry shortly.";
+      }
+      return hasSearch
+        ? "已有驱动相关检索，但没整理成清晰排序。请稍后再问一次。"
+        : "这一轮没取到驱动分析检索结果。请稍后再试。";
     }
     if (lang === "en") {
       return hasSearch
@@ -423,12 +510,12 @@ window.CycleAgent = (function () {
   function buildMessages(msgs, q, lang, webCtx, opts) {
     const priceQ = !!(opts && opts.priceQuestion);
     const generalQ = !!(opts && opts.generalQuestion);
+    const analysisQ = !!(opts && opts.analysisQuestion);
     const skipBoard = !!(opts && opts.skipBoard) || generalQ;
-    // 价格/纠错类：丢掉历史助手胡说，避免继续复读 1820
     let history = msgs
       .filter((m) => m.role === "user" || m.role === "assistant")
       .slice(0, -1);
-    if (priceQ || generalQ || isMetaConnectivity(q)) {
+    if (priceQ || generalQ || analysisQ || isMetaConnectivity(q)) {
       history = history.filter((m) => m.role === "user").slice(-2);
     } else {
       history = history.slice(-6);
@@ -444,7 +531,10 @@ window.CycleAgent = (function () {
         : !skipBoard
           ? contextSnippet()
           : "";
-    const boardBrief = String(board || "").slice(0, priceQ ? 400 : 1800);
+    const boardBrief = String(board || "").slice(
+      0,
+      priceQ ? 400 : analysisQ ? 900 : 1800
+    );
     let ask = q;
     if (isAffirmShort(q)) {
       ask =
@@ -462,9 +552,13 @@ window.CycleAgent = (function () {
       ? lang === "en"
         ? "Answer now in Markdown from LIVE SEARCH. Do not ask for tickers. No repeated sentences."
         : "请立刻用 Markdown、根据联网检索直接回答。不要要求期货代码。禁止复读。"
-      : lang === "en"
-        ? "Answer now in Markdown. Prefer LIVE blocks. Never invent prices. No repeated sentences."
-        : "请立刻用 Markdown 作答。优先采用 LIVE/即时行情。禁止编造价格。禁止复读。";
+      : analysisQ
+        ? lang === "en"
+          ? "Answer with 3-5 key drivers from LIVE SEARCH. Quote is context only — never reply with only one price line."
+          : "请根据联网检索列出 3–5 个关键驱动。行情只作点位背景，禁止只回一行价格。"
+        : lang === "en"
+          ? "Answer now in Markdown. Prefer LIVE blocks. Never invent prices. No repeated sentences."
+          : "请立刻用 Markdown 作答。优先采用 LIVE/即时行情。禁止编造价格。禁止复读。";
     const userContent =
       (webCtx ? webCtx + "\n\n" : "") +
       (boardBrief
@@ -608,15 +702,15 @@ window.CycleAgent = (function () {
         const intent = classifyIntent(q);
         let reply = "";
         try {
-          // 1) 价格类：先拉真实行情，能拿到就直接答，避免小模型瞎编 1820
+          // 行情：仅「报价意图」可直出；analysis 只把行情当背景事实
           let quoteFacts = "";
           let quoteReply = "";
-          if (intent === "price") {
-            const syms = resolveQuoteSymbols(q);
-            if (syms.length) {
-              setPending("quote");
-              const quotes = await fetchLiveQuotes(syms);
-              quoteFacts = formatQuoteFacts(quotes, lang);
+          const syms = resolveQuoteSymbols(q);
+          if ((intent === "price" || intent === "analysis") && syms.length) {
+            setPending("quote");
+            const quotes = await fetchLiveQuotes(syms);
+            quoteFacts = formatQuoteFacts(quotes, lang);
+            if (intent === "price") {
               quoteReply = formatQuoteReply(quotes, lang);
             }
           }
@@ -628,12 +722,13 @@ window.CycleAgent = (function () {
             reply =
               lang === "en"
                 ? online
-                  ? "Yes — I can call Cycle live quotes + web search for prices, and web search for general questions like weather."
+                  ? "Yes — live quotes for price questions, web search for travel/weather, and search+quote context for driver analysis."
                   : "Quote/search APIs are not available in this session."
                 : online
-                  ? "可以。行情题走即时行情接口；天气等通用问题走联网检索，不必报期货代码。"
+                  ? "可以。报价题走即时行情；机票/天气走联网检索；「影响因素」类会检索驱动，行情只作点位背景。"
                   : "当前会话里行情/检索接口不可用。";
-          } else if (quoteReply) {
+          } else if (intent === "price" && quoteReply) {
+            // 只有纯报价题才允许行情短路
             reply = quoteReply;
           } else if (window.CycleLLM && window.CycleLLM.chat) {
             const webCtxParts = [];
@@ -645,97 +740,98 @@ window.CycleAgent = (function () {
             const searchAnswer = answerFromSearch(q, searchBundle.rows, lang);
             const priceQ = intent === "price";
             const generalQ = intent === "general";
+            const analysisQ = intent === "analysis";
+            const priorText = priorAssistant ? priorAssistant.content : "";
 
-            // 通用事实题：检索里已能抽出答案时，优先直接用检索，少让小模型发挥
-            if (generalQ && searchAnswer) {
-              setPending("thinking");
-              const live = await window.CycleLLM.chat(
-                systemPrompt(lang, intent),
-                buildMessages(msgs, q, lang, mergedCtx, {
-                  generalQuestion: true,
-                  skipBoard: true,
-                }),
-                null,
-                {
-                  temperature: 0.2,
-                  max_tokens: 260,
-                  frequency_penalty: 0.7,
-                  presence_penalty: 0.4,
-                }
-              );
-              const draft = (live && live.ok && live.text && live.text.trim()) || "";
-              const priorText = priorAssistant ? priorAssistant.content : "";
-              reply =
-                draft && !isLazyReply(draft, priorText) ? draft : searchAnswer;
-            } else {
-              setPending("thinking");
-              const live = await window.CycleLLM.chat(
-                systemPrompt(lang, intent),
-                buildMessages(msgs, q, lang, mergedCtx, {
-                  priceQuestion: priceQ,
-                  generalQuestion: generalQ,
-                  skipBoard: priceQ || generalQ,
-                }),
-                null,
-                {
-                  temperature: priceQ ? 0.15 : generalQ ? 0.25 : 0.35,
-                  max_tokens: 320,
-                  frequency_penalty: 0.85,
-                  presence_penalty: 0.55,
-                }
-              );
-              reply = (live && live.ok && live.text && live.text.trim()) || "";
-              const priorText = priorAssistant ? priorAssistant.content : "";
-              if (isLazyReply(reply, priorText)) {
-                if (mergedCtx) {
-                  const retry = await window.CycleLLM.chat(
-                    systemPrompt(lang, intent),
-                    [
-                      {
-                        role: "user",
-                        content:
-                          mergedCtx +
-                          "\n\n" +
-                          (lang === "en"
-                            ? `Question: ${q}\nUse ONLY the LIVE blocks above. Answer directly. No tickers unless asked. No repetition.`
-                            : `问题：${q}\n只根据上面的 LIVE/检索作答，直接回答。除非用户在问行情，否则不要提期货代码。禁止复读。`),
-                      },
-                    ],
-                    null,
+            setPending("thinking");
+            const live = await window.CycleLLM.chat(
+              systemPrompt(lang, intent),
+              buildMessages(msgs, q, lang, mergedCtx, {
+                priceQuestion: priceQ,
+                generalQuestion: generalQ,
+                analysisQuestion: analysisQ,
+                skipBoard: priceQ || generalQ,
+              }),
+              null,
+              {
+                temperature: priceQ ? 0.15 : generalQ ? 0.2 : analysisQ ? 0.3 : 0.35,
+                max_tokens: analysisQ ? 380 : generalQ ? 280 : 320,
+                frequency_penalty: 0.85,
+                presence_penalty: 0.55,
+              }
+            );
+            reply = (live && live.ok && live.text && live.text.trim()) || "";
+
+            const bad =
+              !reply ||
+              isLazyReply(reply, priorText) ||
+              isUnhelpfulReply(reply) ||
+              (analysisQ && quoteReply && reply.replace(/\s+/g, "") === quoteReply.replace(/\s+/g, ""));
+
+            if (bad) {
+              if (mergedCtx && !generalQ) {
+                const retry = await window.CycleLLM.chat(
+                  systemPrompt(lang, intent),
+                  [
                     {
-                      temperature: 0.1,
-                      max_tokens: 220,
-                      frequency_penalty: 1.0,
-                      presence_penalty: 0.7,
-                    }
-                  );
-                  if (
-                    retry &&
-                    retry.ok &&
-                    retry.text &&
-                    !isLazyReply(retry.text, priorText)
-                  ) {
-                    reply = retry.text.trim();
+                      role: "user",
+                      content:
+                        mergedCtx +
+                        "\n\n" +
+                        (lang === "en"
+                          ? analysisQ
+                            ? `Question: ${q}\nList 3-5 drivers from LIVE SEARCH. Quote is context only — do not answer with a single price line.`
+                            : `Question: ${q}\nUse ONLY the LIVE blocks above. Answer directly. No tickers unless asked. No repetition.`
+                          : analysisQ
+                            ? `问题：${q}\n根据联网检索列出 3–5 个关键驱动。行情只是点位背景，禁止只回一行价格。`
+                            : `问题：${q}\n只根据上面的 LIVE/检索作答，直接回答。除非用户在问行情，否则不要提期货代码。禁止复读。`),
+                    },
+                  ],
+                  null,
+                  {
+                    temperature: 0.1,
+                    max_tokens: analysisQ ? 320 : 220,
+                    frequency_penalty: 1.0,
+                    presence_penalty: 0.7,
                   }
+                );
+                if (
+                  retry &&
+                  retry.ok &&
+                  retry.text &&
+                  !isLazyReply(retry.text, priorText) &&
+                  !isUnhelpfulReply(retry.text)
+                ) {
+                  reply = retry.text.trim();
                 }
-                if (!reply || isLazyReply(reply, priorText)) {
-                  reply =
-                    searchAnswer ||
-                    fallbackReply(lang, intent, !!mergedCtx);
-                }
+              }
+              if (
+                !reply ||
+                isLazyReply(reply, priorText) ||
+                isUnhelpfulReply(reply)
+              ) {
+                reply =
+                  searchAnswer ||
+                  (analysisQ && quoteFacts
+                    ? (lang === "en"
+                        ? `${quoteFacts.replace(/^LIVE QUOTE DATA[^\n]*\n/, "Spot context:\n")}\n\nI could not finish a clean driver ranking from search this round.`
+                        : `${quoteFacts.replace(/^即时行情[^\n]*\n/, "点位背景：\n")}\n\n这一轮检索没能整理出清晰驱动排序，请稍后再问。`)
+                    : null) ||
+                  fallbackReply(lang, intent, !!mergedCtx);
               }
             }
           } else {
-            // 无本地模型时：通用题仍可用检索摘要
             setPending("search");
             const searchBundle = await fetchSearchBundle(q, lang, intent);
             reply =
               answerFromSearch(q, searchBundle.rows, lang) ||
+              (intent === "price" && quoteReply) ||
               (lang === "en" ? "Agent unavailable." : "Agent 暂不可用。");
           }
 
-          // 价格题若模型仍吐出明显复读旧答，回退到行情原文
+          // 纯报价题：模型复读时回退行情原文
           if (
+            intent === "price" &&
             quoteReply &&
             priorAssistant &&
             isLazyReply(reply, priorAssistant.content)
