@@ -11,10 +11,13 @@ window.CyclePages.insight = (function () {
       <section class="panel insight-panel${soft ? "" : " page-loading"}"${
         soft ? "" : ' aria-busy="true"'
       }>
-        <div class="panel-head insight-toolbar">
-          <div class="seg seg-compact" id="insightTabs">
-            <button type="button" data-tab="news" class="${tab === "news" ? "active" : ""}">${window.t("insightNews")}</button>
-            <button type="button" data-tab="calendar" class="${tab === "calendar" ? "active" : ""}">${window.t("insightCalendar")}</button>
+        <div class="insight-sticky">
+          <div class="panel-head insight-toolbar">
+            <h2 class="card-title">${window.t("navInsight")}</h2>
+            <div class="seg seg-compact" id="insightTabs">
+              <button type="button" data-tab="news" class="${tab === "news" ? "active" : ""}">${window.t("insightNews")}</button>
+              <button type="button" data-tab="calendar" class="${tab === "calendar" ? "active" : ""}">${window.t("insightCalendar")}</button>
+            </div>
           </div>
         </div>
         <div id="insightBody"></div>
