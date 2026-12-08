@@ -367,7 +367,7 @@ window.CycleAgent = (function () {
         "You are Cycle Agent, a capable general assistant for ANY question: travel, weather, knowledge, coding help, life, and markets.",
         "You are NOT limited to futures or macro. Never refuse by saying you only do quotes, and never ask for tickers like GC=F unless the user wants a price.",
         "Prefer LIVE SEARCH when provided; otherwise answer helpfully from the question. Short Markdown only — never HTML/CSS. No trade calls. No confirmation questions.",
-        "Never invent image URLs (no example.com, no fake ![ ]( )). Image generation is handled by the system, not by you inventing links.",
+        "Never invent image URLs (no example.com, no fake ![ ]( )). Never claim you already generated an image, never invent 'hand-drawn placeholder' copy, and never list picture links that cannot open. Image generation is handled only by the system.",
       ].join(" ");
     }
     if (lang === "zh-TW") {
@@ -537,27 +537,108 @@ window.CycleAgent = (function () {
     };
   }
 
+  function wantsReportVisual(q) {
+    return /报告图|報告圖|信息图|資訊圖|图示|圖示|可视化|視覺化|visuali[sz]e|infographic|report\s*(chart|image|graphic)|chart\s*(of|for)/i.test(
+      String(q || "")
+    );
+  }
+
+  /** 分析完成后的报告图：用驱动要点做财经信息图，禁止风景/寺庙等无关画面 */
+  function buildReportImagePrompt(q, analysisText, lang) {
+    const themes = distillThemes(analysisText);
+    const asset =
+      (resolveQuoteSymbols(q)[0] &&
+        (lang === "en"
+          ? resolveQuoteSymbols(q)[0].nameEn
+          : resolveQuoteSymbols(q)[0].nameZh)) ||
+      "";
+    const themeStr = themes.slice(0, 5).join(lang === "en" ? "; " : "；");
+    if (lang === "en") {
+      return [
+        "Professional financial research report cover / editorial market infographic",
+        asset ? `asset: ${asset}` : "crypto/macro market",
+        "theme: drivers of the recent decline",
+        themeStr ? `driver labels as abstract motifs only: ${themeStr}` : "",
+        "dark clean dashboard aesthetic, subtle abstract candlesticks or arrows, institutional research style",
+        "NO temples, NO landscapes, NO flowers, NO random calligraphy, NO readable fake prices or fake charts",
+      ]
+        .filter(Boolean)
+        .join(", ");
+    }
+    return [
+      "专业金融研报封面 / 市场驱动信息图",
+      asset ? `标的：${asset}` : "加密/宏观市场",
+      "主题：本轮下跌驱动因素",
+      themeStr ? `驱动要点（仅作抽象视觉母题）：${themeStr}` : "",
+      "深色干净研报风，可用抽象K线/箭头元素，机构研报气质",
+      "禁止寺庙、风景、花卉、随机书法大字，禁止伪造可读价格或假图表数字",
+    ]
+      .filter(Boolean)
+      .join("，");
+  }
+
+  function reportImageLabel(q, analysisText, lang) {
+    const themes = distillThemes(analysisText).slice(0, 2);
+    const asset =
+      (resolveQuoteSymbols(q)[0] &&
+        (lang === "en"
+          ? resolveQuoteSymbols(q)[0].nameEn
+          : resolveQuoteSymbols(q)[0].nameZh)) ||
+      "";
+    if (themes.length) {
+      return (asset ? asset + " · " : "") + themes.join(lang === "en" ? " / " : " / ");
+    }
+    if (asset) {
+      return lang === "en" ? `${asset} decline drivers` : `${asset}下跌驱动`;
+    }
+    return lang === "en" ? "Market drivers report" : "下跌驱动报告图";
+  }
+
   function enhanceImagePrompt(extracted, lang) {
     const parts = (extracted && extracted.promptParts) || {};
     const topic = parts.topic || (extracted && extracted.label) || "";
     const themes = parts.themes || [];
     if (extracted && extracted.contextual && (themes.length || topic)) {
       const themeStr = themes.join(lang === "en" ? ", " : "、");
+      const finance =
+        /驱动|因素|下跌|上涨|期货|行情|BTC|bitcoin|黄金|原油|market|driver|decline|rally|futures|yield/i.test(
+          [topic, themeStr].join(" ")
+        );
+      if (finance) {
+        if (lang === "en") {
+          return [
+            "Professional financial editorial infographic",
+            topic ? `about: ${topic}` : "",
+            themeStr ? `key themes: ${themeStr}` : "",
+            "institutional research style, abstract market motifs, no temples/landscapes/flowers, no readable fake chart numbers",
+          ]
+            .filter(Boolean)
+            .join(", ");
+        }
+        return [
+          "专业金融研报信息图",
+          topic ? `主题：${topic}` : "",
+          themeStr ? `要点：${themeStr}` : "",
+          "机构研报风，抽象市场元素，禁止寺庙风景花卉，禁止伪造可读图表数字",
+        ]
+          .filter(Boolean)
+          .join("，");
+      }
       if (lang === "en") {
         return [
-          "Conceptual editorial illustration / symbolic infographic",
+          "Conceptual editorial illustration",
           topic ? `about: ${topic}` : "",
           themeStr ? `key themes: ${themeStr}` : "",
-          "finance/market mood, clean composition, no random flowers or unrelated nature photos, no readable fake charts",
+          "clean composition, relevant to the topic, no random unrelated scenery",
         ]
           .filter(Boolean)
           .join(", ");
       }
       return [
-        "概念编辑插画 / 象征性信息图",
+        "概念编辑插画",
         topic ? `主题：${topic}` : "",
         themeStr ? `要点：${themeStr}` : "",
-        "财经市场氛围，构图干净，不要无关风景花卉，不要伪造可读图表文字",
+        "构图干净，贴合主题，不要无关风景",
       ]
         .filter(Boolean)
         .join("，");
@@ -605,13 +686,13 @@ window.CycleAgent = (function () {
 
   /**
    * 默认 open：接住任何提问。
-   * 仅在明确报价 / 驱动分析 / 寒暄 / 联网元问题 / 生图 时特化。
+   * 金融驱动分析优先于生图，避免「分析…并生成报告图」被生图短路成无关插画。
    */
   function classifyIntent(q) {
     if (isMetaConnectivity(q)) return "meta";
     if (isGreeting(q)) return "chat";
-    if (wantsImage(q)) return "image";
     if (wantsDriverAnalysis(q)) return "analysis";
+    if (wantsImage(q) || wantsReportVisual(q)) return "image";
     if (isPriceQuestion(q) || isBareAssetAsk(q)) return "price";
     return "open";
   }
@@ -1604,6 +1685,47 @@ window.CycleAgent = (function () {
                 /没能整理出清晰驱动|could not finish a clean driver/i.test(reply))
             ) {
               reply = analysisFallback(quoteFacts, searchAnswer, lang);
+            }
+          }
+
+          // 复合：「分析…并生成报告图」——分析正文完成后，再按驱动要点出财经信息图
+          if (
+            intent === "analysis" &&
+            reply &&
+            (wantsImage(q) || wantsReportVisual(q)) &&
+            window.CycleAPI &&
+            window.CycleAPI.generateImage
+          ) {
+            while (lastImageAt) {
+              const waitMs = imageCooldownMs - (Date.now() - lastImageAt);
+              if (waitMs <= 400) break;
+              const sec = Math.ceil(waitMs / 1000);
+              msgs[msgs.length - 1] = {
+                role: "assistant",
+                pending: "image-wait",
+                waitSec: sec,
+                content: pendingLabel("image-wait", lang, sec),
+                at: Date.now(),
+              };
+              save(msgs);
+              paint();
+              await sleep(Math.min(1000, waitMs));
+            }
+            setPending("image");
+            const prompt = buildReportImagePrompt(q, reply, lang);
+            const result = await window.CycleAPI.generateImage(prompt);
+            if (result && result.url) {
+              lastImageAt = Date.now();
+              imageCooldownMs = Number(result.cooldownMs) || 8000;
+              reply =
+                reply +
+                "\n\n---\n\n" +
+                buildImageReply(
+                  reportImageLabel(q, reply, lang),
+                  result.url,
+                  lang,
+                  result.provider
+                );
             }
           }
 
