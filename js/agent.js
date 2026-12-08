@@ -464,8 +464,18 @@ window.CycleAgent = (function () {
   function wantsImage(q) {
     const t = String(q || "").trim();
     if (!t) return false;
-    return /生成.*(图|圖|照片|相片|画|畫)|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出[一张張]图|出[一张張]圖|发[张張]图|發[张張]圖|来[张張]图|來[张張]圖|有图片吗|有圖片嗎|看不到图片|看不到圖片|看不见图片|看不見圖片|图片呢|圖片呢|看下.*图|看下.*圖|show\s*(me\s*)?(an?\s*)?(image|picture|photo)|generate\s*(an?\s*)?(image|picture|photo)|draw\s*(me\s*)?(an?\s*)?(image|picture|photo)|create\s*(an?\s*)?(image|picture|photo)|make\s*(me\s*)?(an?\s*)?(image|picture|photo)|picture\s+of|photo\s+of|an?\s+image\s+of/i.test(
+    return /生成.*(图|圖|照片|相片|画|畫)|生成一[张張]|给我生成|給我生成|帮我生成|幫我生成|画一[张張]|畫一[张張]|画个|畫個|生图|生圖|出一[张張]|发[张張]图|發[张張]圖|来一[张張]|來一[张張]|来[张張]图|來[张張]圖|有.{0,16}(图片|圖片|照片|相片)|看不到图片|看不到圖片|看不见图片|看不見圖片|图片呢|圖片呢|看下.*图|看下.*圖|show\s*(me\s*)?(an?\s*)?(image|picture|photo)|generate\s*(an?\s*)?(image|picture|photo)|draw\s*(me\s*)?(an?\s*)?(image|picture|photo)|create\s*(an?\s*)?(image|picture|photo)|make\s*(me\s*)?(an?\s*)?(image|picture|photo)|picture\s+of|photo\s+of|an?\s+image\s+of/i.test(
       t
+    );
+  }
+
+  function isShortImageFollowUp(q) {
+    const t = String(q || "").trim();
+    return (
+      t.length <= 24 &&
+      /^(帮我|幫我|请|請|给我|給我)?\s*(生成|画|畫|来|來)?\s*一[张張](图|圖|照片|相片)?\s*(吧|啊|呀)?$/i.test(
+        t
+      )
     );
   }
 
@@ -685,16 +695,121 @@ window.CycleAgent = (function () {
   }
 
   /**
-   * 默认 open：接住任何提问。
-   * 金融驱动分析优先于生图，避免「分析…并生成报告图」被生图短路成无关插画。
+   * 正交能力 flags：一句可同时 analysis + quote + image，不再互斥短路。
    */
-  function classifyIntent(q) {
-    if (isMetaConnectivity(q)) return "meta";
-    if (isGreeting(q)) return "chat";
-    if (wantsDriverAnalysis(q)) return "analysis";
-    if (wantsImage(q) || wantsReportVisual(q)) return "image";
-    if (isPriceQuestion(q) || isBareAssetAsk(q)) return "price";
+  function detectCapabilities(q, priorUser, priorAssistant) {
+    const t = String(q || "").trim();
+    const caps = {
+      meta: false,
+      chat: false,
+      quote: false,
+      analysis: false,
+      search: false,
+      weather: false,
+      image: false,
+      reportVisual: false,
+      open: false,
+    };
+    if (!t) {
+      caps.open = true;
+      return caps;
+    }
+    if (isMetaConnectivity(t)) {
+      caps.meta = true;
+      return caps;
+    }
+    if (isGreeting(t)) {
+      caps.chat = true;
+      return caps;
+    }
+
+    caps.analysis = wantsDriverAnalysis(t);
+    caps.weather = isWeatherQuestion(t);
+    caps.reportVisual = wantsReportVisual(t);
+    caps.image =
+      wantsImage(t) ||
+      caps.reportVisual ||
+      isReferentialImageAsk(t) ||
+      isShortImageFollowUp(t);
+    caps.quote = isPriceQuestion(t) || isBareAssetAsk(t);
+
+    if (caps.analysis && resolveQuoteSymbols(t).length) {
+      caps.quote = true; // 分析带点位背景
+    }
+
+    // 短句指代：上文是分析 → 续问生图仍可挂 report；上文主题可继承
+    if (
+      caps.image &&
+      !caps.analysis &&
+      priorAssistant &&
+      /驱动|因素|分析|下跌|上涨|BTC|比特币|黃金|黄金|原油/i.test(
+        String(priorAssistant)
+      ) &&
+      (caps.reportVisual ||
+        isReferentialImageAsk(t) ||
+        isShortImageFollowUp(t))
+    ) {
+      caps.reportVisual = true;
+    }
+
+    const travel = isTravelOrLocalQuestion(t);
+    caps.search =
+      caps.analysis ||
+      caps.weather ||
+      travel ||
+      (!caps.quote && !caps.image && needsWebSearch(t));
+
+    // 纯报价：不强制联网
+    if (
+      caps.quote &&
+      !caps.analysis &&
+      !caps.weather &&
+      !travel &&
+      !caps.open
+    ) {
+      caps.search = false;
+    }
+
+    if (
+      !caps.analysis &&
+      !caps.quote &&
+      !caps.image &&
+      !caps.weather &&
+      !caps.meta &&
+      !caps.chat
+    ) {
+      caps.open = true;
+      caps.search = needsWebSearch(t);
+    }
+
+    // 纯生图不需要检索
+    if (
+      caps.image &&
+      !caps.analysis &&
+      !caps.quote &&
+      !caps.weather &&
+      !caps.open &&
+      !travel
+    ) {
+      caps.search = false;
+    }
+
+    return caps;
+  }
+
+  /** 兼容旧 systemPrompt / fallback：从 caps 取主标签 */
+  function primaryIntent(caps) {
+    if (!caps) return "open";
+    if (caps.meta) return "meta";
+    if (caps.chat) return "chat";
+    if (caps.analysis) return "analysis";
+    if (caps.image && !caps.analysis) return "image";
+    if (caps.quote && !caps.analysis) return "price";
     return "open";
+  }
+
+  function classifyIntent(q) {
+    return primaryIntent(detectCapabilities(q, "", ""));
   }
 
   function isUnhelpfulReply(text) {
@@ -1027,27 +1142,28 @@ window.CycleAgent = (function () {
     return { text, rows, error: "" };
   }
 
-  async function fetchSearchBundle(q, lang, intent) {
+  async function fetchSearchBundle(q, lang, mode) {
     if (isAffirmShort(q) || isMetaConnectivity(q)) {
       return { text: "", rows: [], error: "" };
     }
-    let query = needsWebSearch(q) ? String(q || "").trim() : "";
+    let query = String(q || "").trim();
     if (!query) return { text: "", rows: [], error: "" };
-    if (intent === "price") {
+    const m = mode || "open";
+    if (m === "price") {
       const syms = resolveQuoteSymbols(query);
       const tip = syms.map((s) => s.symbol).join(" ");
       query =
         lang === "en"
           ? `${query} ${tip} latest price USD today`
           : `${query} ${tip} 最新价格 行情 今日`;
-    } else if (intent === "analysis") {
+    } else if (m === "analysis") {
       const syms = resolveQuoteSymbols(query);
       const tip = syms.map((s) => s.nameZh || s.symbol).join(" ");
       query =
         lang === "en"
           ? `${query} ${tip} key drivers factors why down up market today`
           : `${query} ${tip} 关键驱动 影响因素 为什么 下跌 上涨 市场 今日`;
-    } else if (intent === "open" || intent === "general") {
+    } else {
       if (isWeatherQuestion(query)) {
         query =
           lang === "en"
@@ -1162,6 +1278,60 @@ window.CycleAgent = (function () {
     }
     if (parts.length) return parts.join("\n\n");
     return "";
+  }
+
+  /** 金融分析骨架：不依赖 3B，用检索标题做成驱动条目 + 点位 */
+  function buildAnalysisTemplate(q, rows, quoteFacts, lang) {
+    const en = lang === "en";
+    const asset = resolveQuoteSymbols(q)[0];
+    const name = asset
+      ? en
+        ? asset.nameEn
+        : asset.nameZh
+      : en
+        ? "this market"
+        : "该标的";
+    const bits = (rows || [])
+      .slice(0, 5)
+      .map((r, i) => {
+        const title = String(r.title || "").trim();
+        const snip = String(r.snippet || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 140);
+        if (!title && !snip) return "";
+        const head = title || snip.slice(0, 40);
+        const detail = title && snip ? snip : "";
+        return en
+          ? `${i + 1}. **${head}**${detail ? ` — ${detail}` : ""}`
+          : `${i + 1}. **${head}**${detail ? `：${detail}` : ""}`;
+      })
+      .filter(Boolean);
+
+    if (!bits.length && !quoteFacts) return "";
+
+    const parts = [];
+    if (bits.length) {
+      parts.push(
+        en
+          ? `### Key drivers for **${name}**\n\nLive-search clues (not investment advice):\n\n${bits.join("\n\n")}`
+          : `### **${name}**本轮驱动线索\n\n根据联网检索整理（线索，非投资建议）：\n\n${bits.join("\n\n")}`
+      );
+    } else {
+      parts.push(
+        en
+          ? `### Key drivers for **${name}**\n\n_No clean driver headlines this round — spot context only._`
+          : `### **${name}**本轮驱动线索\n\n_这一轮没有清晰驱动标题，仅附点位背景。_`
+      );
+    }
+    if (quoteFacts) {
+      parts.push(
+        en
+          ? quoteFacts.replace(/^LIVE QUOTE DATA[^\n]*\n/, "Spot context:\n")
+          : quoteFacts.replace(/^即时行情[^\n]*\n/, "点位背景：\n")
+      );
+    }
+    return parts.join("\n\n");
   }
 
   function fallbackReply(lang, intent, hasSearch) {
@@ -1495,207 +1665,18 @@ window.CycleAgent = (function () {
         paint();
 
         const lang = window.CycleState.lang;
-        const intent = classifyIntent(q);
+        const priorUser = [...msgs]
+          .reverse()
+          .find((m) => m.role === "user" && m.content && m.content !== q);
+        const caps = detectCapabilities(
+          q,
+          priorUser && priorUser.content,
+          priorAssistant && priorAssistant.content
+        );
+        const intent = primaryIntent(caps);
         let reply = "";
         try {
-          // 行情：仅「报价意图」可直出；analysis 只把行情当背景事实
-          let quoteFacts = "";
-          let quoteReply = "";
-          const syms = resolveQuoteSymbols(q);
-          if ((intent === "price" || intent === "analysis") && syms.length) {
-            setPending("quote");
-            const quotes = await fetchLiveQuotes(syms);
-            quoteFacts = formatQuoteFacts(quotes, lang);
-            if (intent === "price") {
-              quoteReply = formatQuoteReply(quotes, lang);
-            }
-          }
-
-          if (intent === "meta") {
-            const online =
-              !!(window.CycleAPI && window.CycleAPI.searchWeb) &&
-              !!(window.CycleAPI && window.CycleAPI.fetchAssetHistory);
-            reply =
-              lang === "en"
-                ? online
-                  ? "Yes — ask anything. Live quotes for prices, web search for other topics, and I can generate images when you ask."
-                  : "Quote/search APIs are not available in this session."
-                : online
-                  ? "可以，什么都能问。报价走即时行情；其它走联网检索；要图可以说「生成一张…」，我会直接出图。"
-                  : "当前会话里行情/检索接口不可用。";
-          } else if (intent === "chat") {
-            reply = chatGreetingReply(lang);
-          } else if (intent === "image") {
-            const priorUser = [...msgs]
-              .reverse()
-              .find((m) => m.role === "user" && m.content && m.content !== q);
-            const extracted = extractImagePrompt(
-              q,
-              priorUser && priorUser.content,
-              priorAssistant && priorAssistant.content
-            );
-            if (
-              !extracted.label &&
-              !(extracted.promptParts && extracted.promptParts.topic)
-            ) {
-              reply =
-                lang === "en"
-                  ? "Tell me what to draw, or ask after an analysis — e.g. “generate an image to express this”."
-                  : lang === "zh-TW"
-                    ? "請告訴我要畫什麼，或在分析後說「生成一張圖來表達」。"
-                    : "请告诉我要画什么，或在分析后说「生成一张图来表达」。";
-            } else if (!window.CycleAPI || !window.CycleAPI.generateImage) {
-              reply =
-                lang === "en"
-                  ? "Image generation is unavailable in this session."
-                  : "当前会话无法生成图片。";
-            } else {
-              // 本轮内消化冷却：倒计时展示，到点再生成
-              while (lastImageAt) {
-                const waitMs = imageCooldownMs - (Date.now() - lastImageAt);
-                if (waitMs <= 400) break;
-                const sec = Math.ceil(waitMs / 1000);
-                msgs[msgs.length - 1] = {
-                  role: "assistant",
-                  pending: "image-wait",
-                  waitSec: sec,
-                  content: pendingLabel("image-wait", lang, sec),
-                  at: Date.now(),
-                };
-                save(msgs);
-                paint();
-                await sleep(Math.min(1000, waitMs));
-              }
-              setPending("image");
-              const prompt = enhanceImagePrompt(extracted, lang);
-              const result = await window.CycleAPI.generateImage(prompt);
-              if (!result || !result.url) {
-                reply =
-                  lang === "en"
-                    ? "Image generation failed this round. Please try again shortly."
-                    : "这一轮生图失败，请稍后再试。";
-              } else {
-                lastImageAt = Date.now();
-                imageCooldownMs = Number(result.cooldownMs) || 8000;
-                reply = buildImageReply(
-                  extracted.label,
-                  result.url,
-                  lang,
-                  result.provider
-                );
-              }
-            }
-          } else if (intent === "price" && quoteReply) {
-            reply = quoteReply;
-          } else {
-            const priceQ = intent === "price";
-            const openQ = intent === "open" || intent === "general";
-            const analysisQ = intent === "analysis";
-            const priorText = priorAssistant ? priorAssistant.content : "";
-
-            setPending("search");
-            const searchBundle = await fetchSearchBundle(q, lang, intent);
-            let searchAnswer = answerFromSearch(q, searchBundle.rows, lang);
-
-            // 天气：HApi 空结果时直连 wttr，避免模型空话
-            if (!searchAnswer && isWeatherQuestion(q)) {
-              searchAnswer = await fetchWttrWeather(q, lang);
-            }
-
-            if (searchBundle.error === "login") {
-              reply =
-                lang === "en"
-                  ? "Session expired — please sign in again, then retry."
-                  : "登录已失效，请重新登录后再问。";
-            } else if (
-              // 检索已够用：天气/有明确检索摘要时优先用检索，少让小模型胡编
-              searchAnswer &&
-              (isWeatherQuestion(q) || !modelIsReady())
-            ) {
-              reply = searchAnswer;
-            } else if (window.CycleLLM && window.CycleLLM.chat && modelIsReady()) {
-              const webCtxParts = [];
-              if (quoteFacts) webCtxParts.push(quoteFacts);
-              if (searchBundle.text) webCtxParts.push(searchBundle.text);
-              if (searchAnswer && isWeatherQuestion(q)) {
-                webCtxParts.push(
-                  lang === "en"
-                    ? "WEATHER FACT:\n" + searchAnswer
-                    : "天气事实：\n" + searchAnswer
-                );
-              }
-              const mergedCtx = webCtxParts.join("\n\n");
-
-              setPending("thinking");
-              const live = await window.CycleLLM.chat(
-                systemPrompt(lang, intent),
-                buildMessages(msgs, q, lang, mergedCtx, {
-                  priceQuestion: priceQ,
-                  openQuestion: openQ,
-                  generalQuestion: openQ,
-                  analysisQuestion: analysisQ,
-                  skipBoard: priceQ || openQ,
-                }),
-                null,
-                {
-                  temperature: priceQ ? 0.15 : openQ ? 0.35 : analysisQ ? 0.3 : 0.35,
-                  max_tokens: analysisQ ? 380 : openQ ? 360 : 320,
-                  frequency_penalty: 0.7,
-                  presence_penalty: 0.45,
-                }
-              );
-              reply = (live && live.ok && live.text && live.text.trim()) || "";
-
-              const bad =
-                !reply ||
-                isLazyReply(reply, priorText) ||
-                isUnhelpfulReply(reply) ||
-                (analysisQ &&
-                  quoteReply &&
-                  reply.replace(/\s+/g, "") ===
-                    quoteReply.replace(/\s+/g, ""));
-
-              if (bad) {
-                reply =
-                  searchAnswer ||
-                  (analysisQ
-                    ? analysisFallback(quoteFacts, searchAnswer, lang)
-                    : "") ||
-                  fallbackReply(lang, intent, !!(mergedCtx || searchAnswer));
-              }
-            } else {
-              reply =
-                searchAnswer ||
-                (analysisQ
-                  ? analysisFallback(quoteFacts, searchAnswer, lang)
-                  : "") ||
-                (intent === "price" && quoteReply) ||
-                fallbackReply(
-                  lang,
-                  intent,
-                  !!(searchBundle.text || searchAnswer)
-                );
-            }
-
-            // 分析题：禁止只甩点位+失败文案；有检索就必须亮出来
-            if (
-              analysisQ &&
-              searchAnswer &&
-              (!reply ||
-                /没能整理出清晰驱动|could not finish a clean driver/i.test(reply))
-            ) {
-              reply = analysisFallback(quoteFacts, searchAnswer, lang);
-            }
-          }
-
-          // 复合：「分析…并生成报告图」——分析正文完成后，再按驱动要点出财经信息图
-          if (
-            intent === "analysis" &&
-            reply &&
-            (wantsImage(q) || wantsReportVisual(q)) &&
-            window.CycleAPI &&
-            window.CycleAPI.generateImage
-          ) {
+          const digestImageCooldown = async () => {
             while (lastImageAt) {
               const waitMs = imageCooldownMs - (Date.now() - lastImageAt);
               if (waitMs <= 400) break;
@@ -1711,33 +1692,251 @@ window.CycleAgent = (function () {
               paint();
               await sleep(Math.min(1000, waitMs));
             }
-            setPending("image");
-            const prompt = buildReportImagePrompt(q, reply, lang);
-            const result = await window.CycleAPI.generateImage(prompt);
-            if (result && result.url) {
-              lastImageAt = Date.now();
-              imageCooldownMs = Number(result.cooldownMs) || 8000;
+          };
+
+          if (caps.meta) {
+            const online =
+              !!(window.CycleAPI && window.CycleAPI.searchWeb) &&
+              !!(window.CycleAPI && window.CycleAPI.fetchAssetHistory);
+            reply =
+              lang === "en"
+                ? online
+                  ? "Yes — ask anything. Live quotes for prices, web search for other topics, and I can generate images when you ask."
+                  : "Quote/search APIs are not available in this session."
+                : online
+                  ? "可以，什么都能问。报价走即时行情；其它走联网检索；要图可以说「生成一张…」，我会直接出图。"
+                  : "当前会话里行情/检索接口不可用。";
+          } else if (caps.chat) {
+            reply = chatGreetingReply(lang);
+          } else {
+            let quoteFacts = "";
+            let quoteReply = "";
+            let searchBundle = { text: "", rows: [], error: "" };
+            let searchAnswer = "";
+
+            const syms = resolveQuoteSymbols(q);
+            const wantQuote = (caps.quote || caps.analysis) && syms.length;
+            const wantSearch =
+              caps.search || caps.analysis || caps.weather || caps.open;
+            const searchMode = caps.analysis
+              ? "analysis"
+              : caps.quote && !caps.analysis
+                ? "price"
+                : "open";
+
+            // 并行：行情 + 检索
+            setPending(wantQuote ? "quote" : wantSearch ? "search" : "thinking");
+            const jobs = [];
+            if (wantQuote) {
+              jobs.push(
+                fetchLiveQuotes(syms).then((quotes) => {
+                  quoteFacts = formatQuoteFacts(quotes, lang);
+                  if (caps.quote && !caps.analysis) {
+                    quoteReply = formatQuoteReply(quotes, lang);
+                  }
+                })
+              );
+            }
+            if (wantSearch) {
+              jobs.push(
+                fetchSearchBundle(q, lang, searchMode).then((bundle) => {
+                  searchBundle = bundle || searchBundle;
+                  searchAnswer = answerFromSearch(
+                    q,
+                    searchBundle.rows,
+                    lang
+                  );
+                })
+              );
+            }
+            if (jobs.length) await Promise.all(jobs);
+
+            if (caps.weather && !searchAnswer) {
+              setPending("search");
+              searchAnswer = await fetchWttrWeather(q, lang);
+            }
+
+            // 模板骨架（不依赖 3B）
+            let template = "";
+            if (caps.analysis) {
+              template =
+                buildAnalysisTemplate(
+                  q,
+                  searchBundle.rows,
+                  quoteFacts,
+                  lang
+                ) ||
+                analysisFallback(quoteFacts, searchAnswer, lang) ||
+                "";
+            } else if (caps.weather) {
+              template = searchAnswer || "";
+            } else if (caps.quote && !caps.analysis && quoteReply) {
+              template = quoteReply;
+            } else if (searchAnswer) {
+              template = searchAnswer;
+            }
+
+            if (searchBundle.error === "login" && !template && wantSearch) {
               reply =
-                reply +
-                "\n\n---\n\n" +
-                buildImageReply(
-                  reportImageLabel(q, reply, lang),
-                  result.url,
-                  lang,
-                  result.provider
+                lang === "en"
+                  ? "Session expired — please sign in again, then retry."
+                  : "登录已失效，请重新登录后再问。";
+            } else if (caps.weather) {
+              reply =
+                template ||
+                fallbackReply(lang, "open", false);
+            } else if (caps.quote && !caps.analysis && quoteReply) {
+              reply = quoteReply;
+            } else if (
+              // 有事实上下文时可选 3B 润色；失败回退模板
+              template &&
+              (caps.analysis || caps.open) &&
+              (searchBundle.text || quoteFacts) &&
+              window.CycleLLM &&
+              window.CycleLLM.chat &&
+              modelIsReady()
+            ) {
+              const webCtxParts = [];
+              if (quoteFacts) webCtxParts.push(quoteFacts);
+              if (searchBundle.text) webCtxParts.push(searchBundle.text);
+              if (template && caps.analysis) {
+                webCtxParts.push(
+                  lang === "en"
+                    ? "ANALYSIS DRAFT (polish, keep drivers, do not drop facts):\n" +
+                      template
+                    : "分析草稿（润色时保留驱动条目，禁止丢掉事实）：\n" +
+                      template
                 );
+              }
+              const mergedCtx = webCtxParts.join("\n\n");
+              const priorText = priorAssistant ? priorAssistant.content : "";
+              setPending("thinking");
+              const live = await window.CycleLLM.chat(
+                systemPrompt(lang, intent),
+                buildMessages(msgs, q, lang, mergedCtx, {
+                  priceQuestion: false,
+                  openQuestion: caps.open && !caps.analysis,
+                  generalQuestion: caps.open && !caps.analysis,
+                  analysisQuestion: caps.analysis,
+                  skipBoard: true,
+                }),
+                null,
+                {
+                  temperature: caps.analysis ? 0.25 : 0.35,
+                  max_tokens: caps.analysis ? 420 : 360,
+                  frequency_penalty: 0.7,
+                  presence_penalty: 0.45,
+                }
+              );
+              const polished =
+                (live && live.ok && live.text && live.text.trim()) || "";
+              const bad =
+                !polished ||
+                isLazyReply(polished, priorText) ||
+                isUnhelpfulReply(polished) ||
+                (caps.analysis &&
+                  quoteReply &&
+                  polished.replace(/\s+/g, "") ===
+                    quoteReply.replace(/\s+/g, ""));
+              reply = bad ? template : polished;
+            } else if (template) {
+              reply = template;
+            } else if (caps.image && !caps.analysis) {
+              reply = ""; // 纯生图下面补
+            } else {
+              reply = fallbackReply(
+                lang,
+                intent,
+                !!(searchBundle.text || searchAnswer || quoteFacts)
+              );
+            }
+
+            // 分析必须露出检索/点位，禁止空失败文案盖住模板
+            if (
+              caps.analysis &&
+              template &&
+              (!reply ||
+                /没能整理出清晰驱动|could not finish a clean driver/i.test(
+                  reply
+                ))
+            ) {
+              reply = template;
+            }
+
+            // 生图：有分析正文 → 报告图；否则普通生图
+            if (
+              (caps.image || caps.reportVisual) &&
+              window.CycleAPI &&
+              window.CycleAPI.generateImage
+            ) {
+              await digestImageCooldown();
+              setPending("image");
+              if (caps.analysis && reply) {
+                const prompt = buildReportImagePrompt(q, reply, lang);
+                const result = await window.CycleAPI.generateImage(prompt);
+                if (result && result.url) {
+                  lastImageAt = Date.now();
+                  imageCooldownMs = Number(result.cooldownMs) || 8000;
+                  reply =
+                    reply +
+                    "\n\n---\n\n" +
+                    buildImageReply(
+                      reportImageLabel(q, reply, lang),
+                      result.url,
+                      lang,
+                      result.provider
+                    );
+                }
+              } else {
+                const extracted = extractImagePrompt(
+                  q,
+                  priorUser && priorUser.content,
+                  priorAssistant && priorAssistant.content
+                );
+                if (
+                  !extracted.label &&
+                  !(extracted.promptParts && extracted.promptParts.topic)
+                ) {
+                  if (!reply) {
+                    reply =
+                      lang === "en"
+                        ? "Tell me what to draw, or ask after an analysis — e.g. “generate an image to express this”."
+                        : "请告诉我要画什么，或在分析后说「生成一张图来表达」。";
+                  }
+                } else {
+                  const prompt = enhanceImagePrompt(extracted, lang);
+                  const result = await window.CycleAPI.generateImage(prompt);
+                  if (!result || !result.url) {
+                    if (!reply) {
+                      reply =
+                        lang === "en"
+                          ? "Image generation failed this round. Please try again shortly."
+                          : "这一轮生图失败，请稍后再试。";
+                    }
+                  } else {
+                    lastImageAt = Date.now();
+                    imageCooldownMs = Number(result.cooldownMs) || 8000;
+                    const imgBlock = buildImageReply(
+                      extracted.label,
+                      result.url,
+                      lang,
+                      result.provider
+                    );
+                    reply = reply ? reply + "\n\n---\n\n" + imgBlock : imgBlock;
+                  }
+                }
+              }
+            } else if (
+              (caps.image || caps.reportVisual) &&
+              !reply
+            ) {
+              reply =
+                lang === "en"
+                  ? "Image generation is unavailable in this session."
+                  : "当前会话无法生成图片。";
             }
           }
 
-          // 纯报价题：模型复读时回退行情原文
-          if (
-            intent === "price" &&
-            quoteReply &&
-            priorAssistant &&
-            isLazyReply(reply, priorAssistant.content)
-          ) {
-            reply = quoteReply;
-          }
           reply = scrubFakeImages(reply);
         } catch (e) {
           reply = String(e && e.message ? e.message : e);
