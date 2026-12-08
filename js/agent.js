@@ -619,9 +619,83 @@ window.CycleAgent = (function () {
   function isUnhelpfulReply(text) {
     const t = String(text || "").trim();
     if (!t) return true;
-    return /无法获取实时|無法獲取即時|无法获取|無法獲取|currently unavailable|not available in real-?time|没有实时|沒有即時|暂无.*(?:价格|行情|机票)|暫無.*(?:價格|行情|機票)|请稍后再试|請稍後再試|I could not fetch/i.test(
+    return /无法获取实时|無法獲取即時|无法获取|無法獲取|currently unavailable|not available in real-?time|没有实时|沒有即時|暂无.*(?:价格|行情|机票)|暫無.*(?:價格|行情|機票)|请稍后再试|請稍後再試|I could not fetch|请查看最新天气|請查看最新天氣|天气预报以获取|天氣預報以獲取|天气如下[：:]?\s*$|天氣如下[：:]?\s*$|如下[：:].{0,40}请查看|没有具体|沒有具體|我无法提供实时|我無法提供即時|check the latest (weather )?forecast|as follows:\s*$/i.test(
       t
     );
+  }
+
+  function isWeatherQuestion(q) {
+    return /天气|天氣|气温|氣溫|温度|溫度|几度|幾度|降雨|下雨|weather|temperature|forecast/i.test(
+      String(q || "")
+    );
+  }
+
+  function modelIsReady() {
+    try {
+      const st =
+        window.CycleLLM && window.CycleLLM.getStatus
+          ? window.CycleLLM.getStatus()
+          : null;
+      return !!(st && st.status === "ready");
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function fetchWttrWeather(q, lang) {
+    const placeMatch = String(q || "").match(
+      /([\u4e00-\u9fff]{2,12}|[A-Za-z][A-Za-z\s\-']{1,40}?)(?=.*(天气|天氣|气温|氣溫|温度|溫度|weather|temperature|几度|幾度))/
+    );
+    let place = (placeMatch && placeMatch[1] && placeMatch[1].trim()) || "";
+    if (!place) {
+      place = String(q || "")
+        .replace(
+          /今天|今日|现在|現在|怎么样|怎麼樣|如何|的|天气|天氣|气温|氣溫|温度|溫度|预报|預報|weather|temperature|forecast|today|now|\?/gi,
+          " "
+        )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 40);
+    }
+    if (!place) place = lang === "en" ? "Guangzhou" : "广州";
+    try {
+      const url =
+        "https://wttr.in/" +
+        encodeURIComponent(place) +
+        "?format=j1&lang=zh";
+      const res = await fetch(url, {
+        headers: { accept: "application/json" },
+      });
+      if (!res.ok) return "";
+      const data = await res.json();
+      const cur = data && data.current_condition && data.current_condition[0];
+      if (!cur) return "";
+      const desc =
+        (cur.lang_zh && cur.lang_zh[0] && cur.lang_zh[0].value) ||
+        (cur.weatherDesc && cur.weatherDesc[0] && cur.weatherDesc[0].value) ||
+        "";
+      const today = data.weather && data.weather[0];
+      if (lang === "en") {
+        return [
+          `**${place}** now: **${cur.temp_C}°C**, ${desc || "n/a"}`,
+          `Feels like ${cur.FeelsLikeC}°C · Humidity ${cur.humidity}% · Wind ${cur.windspeedKmph} km/h`,
+          today
+            ? `Today high/low: **${today.maxtempC}°C / ${today.mintempC}°C**`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }
+      return [
+        `**${place}** 现在：**${cur.temp_C}°C**，${desc || "—"}`,
+        `体感 ${cur.FeelsLikeC}°C · 湿度 ${cur.humidity}% · 风速 ${cur.windspeedKmph} km/h`,
+        today ? `今日最高/最低：**${today.maxtempC}°C / ${today.mintempC}°C**` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    } catch (_) {
+      return "";
+    }
   }
 
   /** 从自然语言解析要查的标的 */
@@ -720,15 +794,164 @@ window.CycleAgent = (function () {
       .join("\n\n");
   }
 
-  async function fetchSearchBundle(q, lang, intent) {
-    if (!window.CycleAPI || !window.CycleAPI.searchWeb) {
-      return { text: "", rows: [] };
+  function parseRssItemsClient(xml, limit, source) {
+    const out = [];
+    const chunks = String(xml || "").split(/<item[\s>]/i).slice(1);
+    for (const chunk of chunks) {
+      if (out.length >= limit) break;
+      const title = String(
+        (chunk.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || ""
+      )
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/\s+/g, " ")
+        .trim();
+      let link =
+        String(
+          (chunk.match(/<link[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || ""
+        )
+          .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
+          .replace(/<[^>]+>/g, "")
+          .trim() ||
+        ((chunk.match(/<link[^>]+href=["']([^"']+)["']/i) || [])[1] || "");
+      const desc = String(
+        (chunk.match(/<description[^>]*>([\s\S]*?)<\/description>/i) ||
+          [])[1] || ""
+      )
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!title) continue;
+      out.push({
+        title,
+        url: link || null,
+        snippet: desc.slice(0, 280),
+        published: null,
+        source: source || "rss",
+      });
     }
+    return out;
+  }
+
+  async function fetchViaCorsProxy(url, asJson) {
+    const attempts = [
+      "https://proxy.cors.dev/" + url,
+      "https://corsproxy.io/?" + encodeURIComponent(url),
+    ];
+    let lastErr = null;
+    for (const proxied of attempts) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 12000);
+        const res = await fetch(proxied, {
+          credentials: "omit",
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          lastErr = new Error("proxy " + res.status);
+          continue;
+        }
+        return asJson ? await res.json() : await res.text();
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error("cors proxy failed");
+  }
+
+  /** HApi 空/失败时：浏览器侧 Bing RSS + Yahoo News（经 CORS 代理） */
+  async function fetchClientNewsRss(query, lang) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const enc = encodeURIComponent(q);
+    const seen = new Set();
+    const out = [];
+    const push = (item) => {
+      if (!item || !item.title) return;
+      const key = (item.url || item.title || "").slice(0, 160);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+    };
+
+    // Bing News RSS 优先（proxy.cors.dev 稳定）；Yahoo 新闻作补充
+    const feeds =
+      lang === "en"
+        ? [`https://www.bing.com/news/search?q=${enc}&format=rss`]
+        : [
+            `https://www.bing.com/news/search?q=${enc}&format=rss&setlang=zh-CN`,
+          ];
+    for (const feed of feeds) {
+      try {
+        const xml = await fetchViaCorsProxy(feed, false);
+        for (const item of parseRssItemsClient(xml, 8, "bing-news")) {
+          push(item);
+          if (out.length >= 8) break;
+        }
+      } catch (_) {
+        /* try yahoo */
+      }
+    }
+
+    if (out.length < 4) {
+      try {
+        const yUrl =
+          "https://query1.finance.yahoo.com/v1/finance/search?q=" +
+          enc +
+          "&quotesCount=0&newsCount=8&listsCount=0";
+        const data = await fetchViaCorsProxy(yUrl, true);
+        for (const n of (data && data.news) || []) {
+          push({
+            title: String(n.title || "").trim(),
+            url: n.link || null,
+            snippet: String(n.summary || n.publisher || n.title || "").slice(
+              0,
+              280
+            ),
+            published: n.providerPublishTime
+              ? new Date(n.providerPublishTime * 1000).toISOString()
+              : null,
+            source: "yahoo-news",
+          });
+          if (out.length >= 8) break;
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    return out;
+  }
+
+  function packSearchRows(rows, lang) {
+    if (!rows || !rows.length) return { text: "", rows: [], error: "" };
+    const lines = rows.slice(0, 6).map((r, i) => {
+      const snip = String(r.snippet || "").slice(0, 180);
+      return `${i + 1}. ${r.title || ""}${snip ? " — " + snip : ""}${
+        r.url ? " (" + r.url + ")" : ""
+      }`;
+    });
+    const text =
+      lang === "en"
+        ? "LIVE SEARCH (synthesize; do not invent numbers absent below):\n" +
+          lines.join("\n")
+        : "联网检索（综合作答；下列未出现的数字禁止编造）：\n" +
+          lines.join("\n");
+    return { text, rows, error: "" };
+  }
+
+  async function fetchSearchBundle(q, lang, intent) {
     if (isAffirmShort(q) || isMetaConnectivity(q)) {
-      return { text: "", rows: [] };
+      return { text: "", rows: [], error: "" };
     }
     let query = needsWebSearch(q) ? String(q || "").trim() : "";
-    if (!query) return { text: "", rows: [] };
+    if (!query) return { text: "", rows: [], error: "" };
     if (intent === "price") {
       const syms = resolveQuoteSymbols(query);
       const tip = syms.map((s) => s.symbol).join(" ");
@@ -744,62 +967,71 @@ window.CycleAgent = (function () {
           ? `${query} ${tip} key drivers factors why down up market today`
           : `${query} ${tip} 关键驱动 影响因素 为什么 下跌 上涨 市场 今日`;
     } else if (intent === "open" || intent === "general") {
-      query = isTravelOrLocalQuestion(query)
-        ? lang === "en"
-          ? `${query} flights tickets fares schedule today`
-          : `${query} 航班 机票 票价 时刻 今日`
-        : lang === "en"
-          ? `${query}`
-          : `${query}`;
+      if (isWeatherQuestion(query)) {
+        query =
+          lang === "en"
+            ? `${query} weather forecast temperature today`
+            : `${query} 天气预报 气温 实时`;
+      } else if (isTravelOrLocalQuestion(query)) {
+        query =
+          lang === "en"
+            ? `${query} flights tickets fares schedule today`
+            : `${query} 航班 机票 票价 时刻 今日`;
+      }
     }
-    try {
-      const data = await window.CycleAPI.searchWeb(query);
-      const rows = ((data && data.results) || []).filter(Boolean);
-      if (!rows.length) return { text: "", rows: [] };
-      const lines = rows.slice(0, 6).map((r, i) => {
-        const snip = String(r.snippet || "").slice(0, 180);
-        return `${i + 1}. ${r.title || ""}${snip ? " — " + snip : ""}${
-          r.url ? " (" + r.url + ")" : ""
-        }`;
-      });
-      const text =
-        lang === "en"
-          ? "LIVE SEARCH (synthesize; do not invent numbers absent below):\n" +
-            lines.join("\n")
-          : "联网检索（综合作答；下列未出现的数字禁止编造）：\n" +
-            lines.join("\n");
-      return { text, rows };
-    } catch (_) {
-      return { text: "", rows: [] };
+
+    let rows = [];
+    let loginBlocked = false;
+    if (window.CycleAPI && window.CycleAPI.searchWeb) {
+      try {
+        const data = await window.CycleAPI.searchWeb(query);
+        rows = ((data && data.results) || []).filter(Boolean);
+      } catch (e) {
+        const msg = String(e && e.message ? e.message : e);
+        loginBlocked = /login required|401/i.test(msg);
+      }
     }
+
+    // HApi 空/失败：浏览器直拉新闻 RSS，避免 Agent 整轮哑火
+    if (!rows.length) {
+      rows = await fetchClientNewsRss(query, lang);
+    }
+
+    if (rows.length) return packSearchRows(rows, lang);
+    return {
+      text: "",
+      rows: [],
+      error: loginBlocked ? "login" : "",
+    };
   }
 
   /** 模型复读/空话时：直接用检索摘要成答 */
   function answerFromSearch(q, rows, lang) {
     if (!rows || !rows.length) return "";
-    const blob = rows
-      .map((r) => `${r.title || ""} ${r.snippet || ""}`)
-      .join(" \n ");
     const en = lang === "en";
 
-    if (/天气|天氣|气温|氣溫|温度|溫度|几度|幾度|weather|temperature/i.test(q)) {
-      const temps = [];
-      const re = /(-?\d{1,2}(?:\.\d)?)\s*(?:℃|℉|°\s*[CFcf]|度)/g;
-      let m;
-      while ((m = re.exec(blob)) && temps.length < 4) {
-        temps.push(m[0].replace(/\s+/g, ""));
-      }
-      const place =
-        (String(q).match(
-          /([\u4e00-\u9fff]{2,8}|[A-Za-z][A-Za-z\s]{2,24})(?=.*(天气|天氣|气温|氣溫|温度|溫度|weather|temperature|几度|幾度))/
-        ) || [])[1] || "";
-      if (temps.length) {
-        const uniq = [...new Set(temps)].slice(0, 3).join(" / ");
-        if (en) {
-          return `Live search for${place ? " " + place.trim() : ""} weather mentions **${uniq}**. Sources may differ by hour/station — treat as approximate.`;
-        }
-        return `根据联网检索，${place ? place.trim() : "当地"}天气相关结果里出现气温约 **${uniq}**（来源/时次可能不同，仅供参考）。`;
-      }
+    // wttr / 天气源优先整段给出
+    const wttr = rows.find((r) => r && r.source === "wttr" && r.snippet);
+    if (wttr && isWeatherQuestion(q)) {
+      return en
+        ? `**Live weather**\n\n${wttr.snippet}`
+        : `**实时天气**\n\n${wttr.snippet}`;
+    }
+
+    if (isWeatherQuestion(q)) {
+      const bits = rows
+        .slice(0, 4)
+        .map((r) => {
+          const title = String(r.title || "").trim();
+          const snip = String(r.snippet || "").replace(/\s+/g, " ").trim();
+          if (title && snip) return `- **${title}**：${snip.slice(0, 160)}`;
+          return title || snip ? `- ${(title || snip).slice(0, 160)}` : "";
+        })
+        .filter(Boolean);
+      if (!bits.length) return "";
+      return en
+        ? `Weather notes from live search:\n\n${bits.join("\n")}`
+        : `根据联网检索的天气信息：\n\n${bits.join("\n")}`;
     }
 
     if (isTravelOrLocalQuestion(q)) {
@@ -822,19 +1054,33 @@ window.CycleAgent = (function () {
     }
 
     const bits = rows
-      .slice(0, 4)
+      .slice(0, 5)
       .map((r) => {
         const title = String(r.title || "").trim();
         const snip = String(r.snippet || "").replace(/\s+/g, " ").trim();
-        if (title && snip) return `**${title}**：${snip.slice(0, 140)}`;
-        return title || snip.slice(0, 160);
+        if (title && snip) return `- **${title}**：${snip.slice(0, 140)}`;
+        return title || snip ? `- ${(title || snip).slice(0, 160)}` : "";
       })
       .filter(Boolean);
     if (!bits.length) return "";
     if (en) {
-      return `From live search:\n\n- ${bits.join("\n- ")}`;
+      return `From live search:\n\n${bits.join("\n")}`;
     }
-    return `根据联网检索：\n\n- ${bits.join("\n- ")}`;
+    return `根据联网检索：\n\n${bits.join("\n")}`;
+  }
+
+  function analysisFallback(quoteFacts, searchAnswer, lang) {
+    const parts = [];
+    if (searchAnswer) parts.push(searchAnswer);
+    if (quoteFacts) {
+      parts.push(
+        lang === "en"
+          ? quoteFacts.replace(/^LIVE QUOTE DATA[^\n]*\n/, "Spot context:\n")
+          : quoteFacts.replace(/^即时行情[^\n]*\n/, "点位背景：\n")
+      );
+    }
+    if (parts.length) return parts.join("\n\n");
+    return "";
   }
 
   function fallbackReply(lang, intent, hasSearch) {
@@ -1260,108 +1506,105 @@ window.CycleAgent = (function () {
             }
           } else if (intent === "price" && quoteReply) {
             reply = quoteReply;
-          } else if (window.CycleLLM && window.CycleLLM.chat) {
-            const webCtxParts = [];
-            if (quoteFacts) webCtxParts.push(quoteFacts);
-            setPending("search");
-            const searchBundle = await fetchSearchBundle(q, lang, intent);
-            if (searchBundle.text) webCtxParts.push(searchBundle.text);
-            const mergedCtx = webCtxParts.join("\n\n");
-            const searchAnswer = answerFromSearch(q, searchBundle.rows, lang);
+          } else {
             const priceQ = intent === "price";
             const openQ = intent === "open" || intent === "general";
             const analysisQ = intent === "analysis";
             const priorText = priorAssistant ? priorAssistant.content : "";
 
-            setPending("thinking");
-            const live = await window.CycleLLM.chat(
-              systemPrompt(lang, intent),
-              buildMessages(msgs, q, lang, mergedCtx, {
-                priceQuestion: priceQ,
-                openQuestion: openQ,
-                generalQuestion: openQ,
-                analysisQuestion: analysisQ,
-                skipBoard: priceQ || openQ,
-              }),
-              null,
-              {
-                temperature: priceQ ? 0.15 : openQ ? 0.35 : analysisQ ? 0.3 : 0.35,
-                max_tokens: analysisQ ? 380 : openQ ? 360 : 320,
-                frequency_penalty: 0.7,
-                presence_penalty: 0.45,
-              }
-            );
-            reply = (live && live.ok && live.text && live.text.trim()) || "";
-
-            const bad =
-              !reply ||
-              isLazyReply(reply, priorText) ||
-              isUnhelpfulReply(reply) ||
-              (analysisQ &&
-                quoteReply &&
-                reply.replace(/\s+/g, "") === quoteReply.replace(/\s+/g, ""));
-
-            if (bad) {
-              if (mergedCtx) {
-                const retry = await window.CycleLLM.chat(
-                  systemPrompt(lang, intent),
-                  [
-                    {
-                      role: "user",
-                      content:
-                        mergedCtx +
-                        "\n\n" +
-                        (lang === "en"
-                          ? analysisQ
-                            ? `Question: ${q}\nList 3-5 drivers from LIVE SEARCH. Quote is context only — do not answer with a single price line.`
-                            : `Question: ${q}\nAnswer directly using LIVE SEARCH if present. Any topic is OK. No tickers unless asking price. No repetition.`
-                          : analysisQ
-                            ? `问题：${q}\n根据联网检索列出 3–5 个关键驱动。行情只是点位背景，禁止只回一行价格。`
-                            : `问题：${q}\n直接回答。有联网检索就用。什么主题都可以。除非在问行情，否则不要提期货代码。禁止复读。`),
-                    },
-                  ],
-                  null,
-                  {
-                    temperature: 0.15,
-                    max_tokens: analysisQ ? 320 : 300,
-                    frequency_penalty: 0.9,
-                    presence_penalty: 0.6,
-                  }
-                );
-                if (
-                  retry &&
-                  retry.ok &&
-                  retry.text &&
-                  !isLazyReply(retry.text, priorText) &&
-                  !isUnhelpfulReply(retry.text)
-                ) {
-                  reply = retry.text.trim();
-                }
-              }
-              if (
-                !reply ||
-                isLazyReply(reply, priorText) ||
-                isUnhelpfulReply(reply)
-              ) {
-                reply =
-                  searchAnswer ||
-                  (analysisQ && quoteFacts
-                    ? lang === "en"
-                      ? `${quoteFacts.replace(/^LIVE QUOTE DATA[^\n]*\n/, "Spot context:\n")}\n\nI could not finish a clean driver ranking from search this round.`
-                      : `${quoteFacts.replace(/^即时行情[^\n]*\n/, "点位背景：\n")}\n\n这一轮检索没能整理出清晰驱动排序，请稍后再问。`
-                    : null) ||
-                  fallbackReply(lang, intent, !!mergedCtx);
-              }
-            }
-          } else {
             setPending("search");
             const searchBundle = await fetchSearchBundle(q, lang, intent);
-            reply =
-              answerFromSearch(q, searchBundle.rows, lang) ||
-              (intent === "price" && quoteReply) ||
-              (lang === "en"
-                ? "Model not ready — I can still retry search. Ask again in a moment."
-                : "模型未就绪；仍可稍后再问，什么主题都可以。");
+            let searchAnswer = answerFromSearch(q, searchBundle.rows, lang);
+
+            // 天气：HApi 空结果时直连 wttr，避免模型空话
+            if (!searchAnswer && isWeatherQuestion(q)) {
+              searchAnswer = await fetchWttrWeather(q, lang);
+            }
+
+            if (searchBundle.error === "login") {
+              reply =
+                lang === "en"
+                  ? "Session expired — please sign in again, then retry."
+                  : "登录已失效，请重新登录后再问。";
+            } else if (
+              // 检索已够用：天气/有明确检索摘要时优先用检索，少让小模型胡编
+              searchAnswer &&
+              (isWeatherQuestion(q) || !modelIsReady())
+            ) {
+              reply = searchAnswer;
+            } else if (window.CycleLLM && window.CycleLLM.chat && modelIsReady()) {
+              const webCtxParts = [];
+              if (quoteFacts) webCtxParts.push(quoteFacts);
+              if (searchBundle.text) webCtxParts.push(searchBundle.text);
+              if (searchAnswer && isWeatherQuestion(q)) {
+                webCtxParts.push(
+                  lang === "en"
+                    ? "WEATHER FACT:\n" + searchAnswer
+                    : "天气事实：\n" + searchAnswer
+                );
+              }
+              const mergedCtx = webCtxParts.join("\n\n");
+
+              setPending("thinking");
+              const live = await window.CycleLLM.chat(
+                systemPrompt(lang, intent),
+                buildMessages(msgs, q, lang, mergedCtx, {
+                  priceQuestion: priceQ,
+                  openQuestion: openQ,
+                  generalQuestion: openQ,
+                  analysisQuestion: analysisQ,
+                  skipBoard: priceQ || openQ,
+                }),
+                null,
+                {
+                  temperature: priceQ ? 0.15 : openQ ? 0.35 : analysisQ ? 0.3 : 0.35,
+                  max_tokens: analysisQ ? 380 : openQ ? 360 : 320,
+                  frequency_penalty: 0.7,
+                  presence_penalty: 0.45,
+                }
+              );
+              reply = (live && live.ok && live.text && live.text.trim()) || "";
+
+              const bad =
+                !reply ||
+                isLazyReply(reply, priorText) ||
+                isUnhelpfulReply(reply) ||
+                (analysisQ &&
+                  quoteReply &&
+                  reply.replace(/\s+/g, "") ===
+                    quoteReply.replace(/\s+/g, ""));
+
+              if (bad) {
+                reply =
+                  searchAnswer ||
+                  (analysisQ
+                    ? analysisFallback(quoteFacts, searchAnswer, lang)
+                    : "") ||
+                  fallbackReply(lang, intent, !!(mergedCtx || searchAnswer));
+              }
+            } else {
+              reply =
+                searchAnswer ||
+                (analysisQ
+                  ? analysisFallback(quoteFacts, searchAnswer, lang)
+                  : "") ||
+                (intent === "price" && quoteReply) ||
+                fallbackReply(
+                  lang,
+                  intent,
+                  !!(searchBundle.text || searchAnswer)
+                );
+            }
+
+            // 分析题：禁止只甩点位+失败文案；有检索就必须亮出来
+            if (
+              analysisQ &&
+              searchAnswer &&
+              (!reply ||
+                /没能整理出清晰驱动|could not finish a clean driver/i.test(reply))
+            ) {
+              reply = analysisFallback(quoteFacts, searchAnswer, lang);
+            }
           }
 
           // 纯报价题：模型复读时回退行情原文
