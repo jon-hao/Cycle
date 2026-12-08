@@ -704,6 +704,7 @@ window.CycleAgent = (function () {
       chat: false,
       quote: false,
       analysis: false,
+      research: false,
       search: false,
       weather: false,
       image: false,
@@ -733,8 +734,21 @@ window.CycleAgent = (function () {
       isShortImageFollowUp(t);
     caps.quote = isPriceQuestion(t) || isBareAssetAsk(t);
 
-    if (caps.analysis && resolveQuoteSymbols(t).length) {
+    // 点名标的 + 分析/关系/相关 → 走共享 FactPack 研究路径
+    const named = resolveQuoteSymbols(t).length > 0;
+    caps.research =
+      named &&
+      (caps.analysis ||
+        /相关|相關|关系|關係|归因|歸因|支柱|corr|correlation|drivers?/i.test(
+          t
+        ));
+
+    if (caps.analysis && named) {
       caps.quote = true; // 分析带点位背景
+    }
+    if (caps.research) {
+      caps.analysis = true;
+      caps.quote = true;
     }
 
     // 短句指代：上文是分析 → 续问生图仍可挂 report；上文主题可继承
@@ -1713,21 +1727,31 @@ window.CycleAgent = (function () {
             let quoteReply = "";
             let searchBundle = { text: "", rows: [], error: "" };
             let searchAnswer = "";
+            let researchText = "";
 
             const syms = resolveQuoteSymbols(q);
             const wantQuote = (caps.quote || caps.analysis) && syms.length;
             const wantSearch =
-              caps.search || caps.analysis || caps.weather || caps.open;
+              (caps.search || caps.analysis || caps.weather || caps.open) &&
+              !caps.research;
             const searchMode = caps.analysis
               ? "analysis"
               : caps.quote && !caps.analysis
                 ? "price"
                 : "open";
 
-            // 并行：行情 + 检索
-            setPending(wantQuote ? "quote" : wantSearch ? "search" : "thinking");
+            // 并行：行情 +（研究 FactPack | 检索）
+            setPending(
+              caps.research
+                ? "quote"
+                : wantQuote
+                  ? "quote"
+                  : wantSearch
+                    ? "search"
+                    : "thinking"
+            );
             const jobs = [];
-            if (wantQuote) {
+            if (wantQuote && !caps.research) {
               jobs.push(
                 fetchLiveQuotes(syms).then((quotes) => {
                   quoteFacts = formatQuoteFacts(quotes, lang);
@@ -1735,6 +1759,21 @@ window.CycleAgent = (function () {
                     quoteReply = formatQuoteReply(quotes, lang);
                   }
                 })
+              );
+            }
+            if (
+              caps.research &&
+              window.CycleResearch &&
+              window.CycleResearch.researchAnswer
+            ) {
+              jobs.push(
+                window.CycleResearch.researchAnswer(q, lang, syms)
+                  .then((t) => {
+                    researchText = t || "";
+                  })
+                  .catch(() => {
+                    researchText = "";
+                  })
               );
             }
             if (wantSearch) {
@@ -1756,9 +1795,11 @@ window.CycleAgent = (function () {
               searchAnswer = await fetchWttrWeather(q, lang);
             }
 
-            // 模板骨架（不依赖 3B）
+            // 模板骨架：研究路径优先（与关系页同一套量化）
             let template = "";
-            if (caps.analysis) {
+            if (caps.research && researchText) {
+              template = researchText;
+            } else if (caps.analysis) {
               template =
                 buildAnalysisTemplate(
                   q,
@@ -1781,6 +1822,9 @@ window.CycleAgent = (function () {
                 lang === "en"
                   ? "Session expired — please sign in again, then retry."
                   : "登录已失效，请重新登录后再问。";
+            } else if (caps.research && researchText) {
+              // explainFactPack 已含三栏结构 / 模板回退，不再二次让 3B 自由发挥
+              reply = researchText;
             } else if (caps.weather) {
               reply =
                 template ||

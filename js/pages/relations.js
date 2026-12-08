@@ -1110,61 +1110,6 @@ window.CyclePages.relations = (function () {
     return factorUniverse(asset).filter((f) => f.symbol !== asset.symbol);
   }
 
-  async function qualitativeNote(asset, top, period) {
-    const lang = window.CycleState.lang;
-    const name = assetName(asset);
-    const corrLine = (top || [])
-      .map(
-        (f) =>
-          `${f.name}: corr=${f.corr.toFixed(2)}, kind=${f.kind || "stat"}`
-      )
-      .join("; ");
-    let searchBits = "";
-    if (window.CycleAPI && window.CycleAPI.searchWeb) {
-      try {
-        const q =
-          lang === "en"
-            ? `${name} drivers geopolitics policy rates sentiment`
-            : `${name} 驱动 地缘政治 政策 美债 情绪`;
-        const data = await window.CycleAPI.searchWeb(q);
-        const rows = (data && data.results) || [];
-        searchBits = rows
-          .slice(0, 4)
-          .map((r) => `- ${r.title || ""}: ${String(r.snippet || "").slice(0, 100)}`)
-          .join("\n");
-      } catch (_) {}
-    }
-    if (
-      window.CycleLLM &&
-      window.CycleLLM.chat &&
-      window.CycleLLM.getStatus &&
-      window.CycleLLM.getStatus().status === "ready"
-    ) {
-      try {
-        const system =
-          lang === "en"
-            ? "You are a macro desk. Explain drivers as earnings/industry, valuation/rates/liquidity, capital flows/structure, and residual sentiment/geo. 2-4 short sentences. Correlation≠causation. No trade calls."
-            : "你是宏观研究助手。用「盈利/产业、估值与流动性、资金与结构、情绪地缘与其余」四类叙事解释驱动，2–4 句。必须强调相关≠因果。禁止喊买卖。";
-        const user =
-          (lang === "en"
-            ? `Asset ${name}, window ${period}. Pillars: ${corrLine}\nSearch:\n${searchBits || "(none)"}\nWrite a brief integrated driver read.`
-            : `资产 ${name}，窗口 ${period}。四柱归因：${corrLine}\n检索：\n${searchBits || "（无）"}\n请按盈利/估值流动性/资金结构/其余来写，勿只复述代理指标名称。`);
-        const live = await window.CycleLLM.chat(system, user, null, {
-          max_tokens: 180,
-        });
-        if (live && live.ok && live.text) return live.text.trim();
-      } catch (_) {}
-    }
-    if (top && top.length) {
-      const lead = top[0];
-      const kindHint = kindLabel(lead.kind) || (lang === "en" ? "macro" : "宏观");
-      return lang === "en"
-        ? `Largest driver in this window: ${lead.name} (${lead.pct || Math.round((lead.weight || 0) * 100)}%, ${kindHint}). Enable AI model for a fuller narrative. Correlation ≠ causation.`
-        : `该周期最大驱动：${lead.name}（${lead.pct || Math.round((lead.weight || 0) * 100)}%，偏${kindHint}）。开启模型可补全叙事。相关≠因果。`;
-    }
-    return null;
-  }
-
   async function mapPool(items, limit, worker) {
     const list = Array.isArray(items) ? items : [];
     const out = new Array(list.length);
@@ -1180,7 +1125,8 @@ window.CyclePages.relations = (function () {
     return out;
   }
 
-  async function analyzeAsset(asset, opts) {
+  /** 纯量化（无 LLM）；注册给 CycleResearch */
+  async function runQuantAnalysis(asset) {
     const period = asset.period || "1y";
     const main = await history(asset.symbol, period);
     if (!main || !main.series || main.series.length < 10) {
@@ -1507,18 +1453,6 @@ window.CyclePages.relations = (function () {
       };
     });
 
-    let note = null;
-    if (opts && opts.withNote) {
-      try {
-        note = await Promise.race([
-          qualitativeNote(asset, top, period),
-          new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
-        ]);
-      } catch (_) {
-        note = null;
-      }
-    }
-
     return {
       asset,
       series: main.series,
@@ -1526,9 +1460,23 @@ window.CyclePages.relations = (function () {
       factorSeries: [],
       markers: [],
       bands,
-      note,
+      note: null,
       name: main.name || assetName(asset),
     };
+  }
+
+  async function analyzeAsset(asset, opts) {
+    if (window.CycleResearch && window.CycleResearch.analyzeForUi) {
+      return window.CycleResearch.analyzeForUi(asset, opts || {});
+    }
+    const raw = await runQuantAnalysis(asset);
+    return Object.assign({}, raw, { note: null });
+  }
+
+  if (window.CycleResearch && window.CycleResearch.registerQuantRunner) {
+    window.CycleResearch.registerQuantRunner(async (asset) =>
+      runQuantAnalysis(asset)
+    );
   }
 
   function kindLabel(kind) {
@@ -1832,10 +1780,16 @@ window.CyclePages.relations = (function () {
           points: current.series,
         },
       ];
-      const noteHtml = current.note
+      const noteBody =
+        current.note && window.CycleMD
+          ? window.CycleMD.render(current.note)
+          : current.note
+            ? `<p>${escapeHtml(current.note)}</p>`
+            : "";
+      const noteHtml = noteBody
         ? `<div class="rel-ai-note"><div class="card-label">${escapeHtml(
             window.t("relationsAiLabel")
-          )}</div><p>${escapeHtml(current.note)}</p></div>`
+          )}</div><div class="rel-ai-md">${noteBody}</div></div>`
         : "";
 
       window.CycleUI.openModal(`
@@ -2076,6 +2030,9 @@ window.CyclePages.relations = (function () {
 
   function clearHistoryCache() {
     cache.clear();
+    if (window.CycleResearch && window.CycleResearch.clearFactCache) {
+      window.CycleResearch.clearFactCache();
+    }
   }
 
   async function render(root, opts) {
