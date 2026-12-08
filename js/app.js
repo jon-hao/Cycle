@@ -493,27 +493,18 @@ window.CycleSelect = (function () {
         window.CycleLLM && window.CycleLLM.getStatus
           ? window.CycleLLM.getStatus()
           : { status: "idle" };
-      // idle / error：拉起下载；downloading：不打断
-      // ready：ensureEngine 幂等；若引擎被系统回收则从 Cache 重建（进度条可能再走一遍，但不是重新下包）
+      // idle：拉起下载；error：用户点 AI 才允许手动重试一次；
+      // downloading / ready：绝不新开 CreateMLCEngine（避免手机循环下载）
       if (
-        st.status !== "ready" &&
-        st.status !== "downloading" &&
+        (st.status === "idle" || st.status === "error") &&
         window.CycleLLM &&
         window.CycleLLM.startDownload
       ) {
         Promise.resolve(window.CycleLLM.startDownload()).catch((e) => {
           console.warn("[Cycle] model download", e);
         });
-      } else if (
-        st.status === "ready" &&
-        window.CycleLLM &&
-        window.CycleLLM.ensureEngine
-      ) {
-        Promise.resolve(window.CycleLLM.ensureEngine()).catch((e) => {
-          console.warn("[Cycle] engine ensure", e);
-        });
       }
-      // 始终打开 Agent（下载中也可进面板看状态）
+      // 始终打开 Agent（下载中也可进面板看状态 / 调试）
       try {
         if (window.CycleAgent && typeof window.CycleAgent.open === "function") {
           window.CycleAgent.open();

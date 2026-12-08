@@ -1,85 +1,68 @@
 /**
  * 浏览器端大模型（WebLLM + Qwen）
  * 权重缓存在浏览器 Cache/IndexedDB；仅 epoch 升级或用户手动清除时删缓存。
- * localStorage 只记：cache-epoch、autoload 开关。
+ * localStorage：cache-epoch、autoload、上次成功模型。
  *
- * 手机 / 低内存：默认 1.5B（禁止 3B）。iOS Safari 标签页约 1.5–1.9GB，
- * 3B 下完再装入 GPU 会 OOM 杀页，刷新后像「又从头下载」。
+ * 重要：只加载「一个」目标模型，禁止失败后串行改下多个候选（手机上会表现为
+ * 下完又从头下载 → 内存打爆崩溃）。
  */
 window.CycleLLM = (function () {
-  const MODEL_DESKTOP = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
-  const MODEL_MOBILE = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
-  const MODEL_TINY = [
+  const DESKTOP_MODEL = "Qwen2.5-3B-Instruct-q4f16_1-MLC";
+  const MOBILE_MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
+  const KNOWN_MODELS = [
+    DESKTOP_MODEL,
+    MOBILE_MODEL,
     "Qwen3-0.6B-q4f16_1-MLC",
     "Llama-3.2-1B-Instruct-q4f16_1-MLC",
     "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
   ];
-  // 手机策略变更：不强制清桌面 3B 缓存，只换候选列表
-  const CACHE_EPOCH = "cycle-llm-v4-mobile-1p5b";
+  // 单模型策略 + 移动端默认 1.5B：清掉旧「多候选串联」时代的标记
+  const CACHE_EPOCH = "cycle-llm-v4-single-model";
   const EPOCH_KEY = "cycle-llm-cache-epoch";
   const AUTOLOAD_KEY = "cycle-llm-autoload";
+  const READY_MODEL_KEY = "cycle-llm-ready-model";
 
   let engine = null;
   let loading = null;
+  let loadGen = 0;
   let listeners = new Set();
   let purgeOnce = null;
+  let failLocked = false;
   let memState = {
     status: "idle",
     progress: 0,
     text: "",
-    model: MODEL_DESKTOP,
+    model: preferredModel(),
   };
 
-  function isConstrainedDevice() {
+  function isMobileUa() {
     try {
-      const ua = navigator.userAgent || "";
-      if (/iPhone|iPod|Android.+Mobile|Mobile.+Android|Windows Phone/i.test(ua)) {
-        return true;
+      if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean") {
+        return navigator.userAgentData.mobile;
       }
-      // iPadOS 桌面 UA
-      if (
-        navigator.platform === "MacIntel" &&
-        typeof navigator.maxTouchPoints === "number" &&
-        navigator.maxTouchPoints > 1
-      ) {
-        return true;
-      }
-      const dm = navigator.deviceMemory;
-      if (typeof dm === "number" && dm > 0 && dm <= 4) return true;
     } catch (_) {}
-    return false;
+    return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(
+      String((typeof navigator !== "undefined" && navigator.userAgent) || "")
+    );
   }
 
   function preferredModel() {
-    return isConstrainedDevice() ? MODEL_MOBILE : MODEL_DESKTOP;
+    try {
+      const saved = localStorage.getItem(READY_MODEL_KEY);
+      if (saved && KNOWN_MODELS.indexOf(saved) >= 0) return saved;
+    } catch (_) {}
+    return isMobileUa() ? MOBILE_MODEL : DESKTOP_MODEL;
   }
 
-  function modelCandidates() {
-    const preferred = preferredModel();
-    if (isConstrainedDevice()) {
-      // 手机绝不尝试 3B，避免装入 GPU 时杀页
-      return [MODEL_MOBILE, ...MODEL_TINY.filter((m) => m !== MODEL_MOBILE)];
-    }
-    return [
-      MODEL_DESKTOP,
-      MODEL_MOBILE,
-      ...MODEL_TINY.filter((m) => m !== MODEL_MOBILE),
-    ].filter((m, i, arr) => arr.indexOf(m) === i);
-  }
-
-  function chatOptsForDevice() {
-    if (isConstrainedDevice()) {
-      return { context_window_size: 2048 };
-    }
-    return { context_window_size: 4096 };
+  function rememberReadyModel(modelId) {
+    try {
+      if (modelId) localStorage.setItem(READY_MODEL_KEY, modelId);
+    } catch (_) {}
   }
 
   function settings() {
-    return {
-      model: preferredModel(),
-      epoch: CACHE_EPOCH,
-      constrained: isConstrainedDevice(),
-    };
+    const model = preferredModel();
+    return { model, epoch: CACHE_EPOCH };
   }
 
   function autoloadEnabled() {
@@ -98,7 +81,7 @@ window.CycleLLM = (function () {
     } catch (_) {}
   }
 
-  async function purgeLegacyCaches(webllm) {
+  async function purgeLegacyCaches(webllm, keepModelId) {
     if (purgeOnce) return purgeOnce;
     purgeOnce = (async () => {
       let prev = "";
@@ -106,21 +89,36 @@ window.CycleLLM = (function () {
         prev = localStorage.getItem(EPOCH_KEY) || "";
       } catch (_) {}
       if (prev === CACHE_EPOCH) return;
-      // 手机：清掉 3B 权重缓存，避免占满配额或被误装入 GPU 杀页
-      if (
-        isConstrainedDevice() &&
-        webllm &&
-        typeof webllm.deleteModelAllInfoInCache === "function"
-      ) {
-        writeState({
-          status: "downloading",
-          progress: 0,
-          text: "clearing-old-model",
-        });
+      writeState({
+        status: "downloading",
+        progress: 0,
+        text: "clearing-old-model",
+      });
+      const keep = String(keepModelId || preferredModel());
+      for (const id of KNOWN_MODELS) {
+        if (id === keep) continue;
         try {
-          await webllm.deleteModelAllInfoInCache(MODEL_DESKTOP);
+          if (webllm && typeof webllm.deleteModelAllInfoInCache === "function") {
+            await webllm.deleteModelAllInfoInCache(id);
+          }
         } catch (_) {}
       }
+      try {
+        if (typeof caches !== "undefined" && caches.keys) {
+          const keys = await caches.keys();
+          const keepRe = new RegExp(
+            keep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+            "i"
+          );
+          await Promise.all(
+            keys.map((k) => {
+              if (!/webllm|mlc-ai|qwen|llama/i.test(k)) return null;
+              if (keepRe.test(k)) return null;
+              return caches.delete(k);
+            })
+          );
+        }
+      } catch (_) {}
       try {
         localStorage.setItem(EPOCH_KEY, CACHE_EPOCH);
       } catch (_) {}
@@ -132,15 +130,17 @@ window.CycleLLM = (function () {
   async function clearCachedModels() {
     engine = null;
     loading = null;
+    failLocked = false;
+    loadGen += 1;
     try {
       localStorage.removeItem(EPOCH_KEY);
+      localStorage.removeItem(READY_MODEL_KEY);
     } catch (_) {}
     purgeOnce = null;
-    writeState({ status: "idle", progress: 0, text: "cleared" });
+    writeState({ status: "idle", progress: 0, text: "cleared", model: preferredModel() });
     try {
       const webllm = await import("https://esm.run/@mlc-ai/web-llm@0.2.79");
-      const all = [MODEL_DESKTOP, MODEL_MOBILE].concat(MODEL_TINY);
-      for (const id of all) {
+      for (const id of KNOWN_MODELS) {
         try {
           if (typeof webllm.deleteModelAllInfoInCache === "function") {
             await webllm.deleteModelAllInfoInCache(id);
@@ -188,27 +188,11 @@ window.CycleLLM = (function () {
     return readState();
   }
 
-  function isOomError(err) {
-    const s = String(
-      (err && err.message) || err || ""
-    ).toLowerCase();
-    return (
-      /device.?lost|out of memory|oom|insufficient memory|failed to allocate|webgpu/i.test(
-        s
-      )
-    );
-  }
-
-  function markEngineDead(reason) {
-    engine = null;
-    writeState({
-      status: "error",
-      progress: 0,
-      text: reason || "device-lost",
-    });
-  }
-
-  async function ensureEngine(onProgress) {
+  /**
+   * @param {Function} [onProgress]
+   * @param {{ force?: boolean }} [opts] force=true 时无视失败锁（用户显式重试）
+   */
+  async function ensureEngine(onProgress, opts) {
     if (engine) {
       writeState({
         status: "ready",
@@ -227,104 +211,109 @@ window.CycleLLM = (function () {
       });
       return null;
     }
+    // 失败后禁止自动连环重下（打开 AI / chat / autoload 都走这里）
+    if (failLocked && !(opts && opts.force)) {
+      return null;
+    }
+
+    const myGen = ++loadGen;
+    const modelId = preferredModel();
 
     loading = (async () => {
       writeState({
         status: "downloading",
+        model: modelId,
         progress: 0,
         text: "starting",
-        model: preferredModel(),
       });
       try {
         const webllm = await import("https://esm.run/@mlc-ai/web-llm@0.2.79");
-        await purgeLegacyCaches(webllm);
-        const list = modelCandidates();
-        const opts = chatOptsForDevice();
-        let lastErr = null;
-        for (let i = 0; i < list.length; i++) {
-          const modelId = list[i];
-          try {
+        if (myGen !== loadGen) return null;
+        await purgeLegacyCaches(webllm, modelId);
+        if (myGen !== loadGen) return null;
+
+        writeState({
+          status: "downloading",
+          model: modelId,
+          progress: 0,
+          text: modelId,
+        });
+        if (onProgress) onProgress(0, modelId);
+
+        const nextEngine = await webllm.CreateMLCEngine(modelId, {
+          initProgressCallback: (p) => {
+            if (myGen !== loadGen) return;
+            const progress = typeof p.progress === "number" ? p.progress : 0;
+            const text = p.text || modelId;
             writeState({
               status: "downloading",
               model: modelId,
-              progress: 0,
-              text: modelId,
+              progress,
+              text,
             });
-            if (onProgress) onProgress(0, modelId);
-            engine = await webllm.CreateMLCEngine(
-              modelId,
-              {
-                initProgressCallback: (p) => {
-                  const progress =
-                    typeof p.progress === "number" ? p.progress : 0;
-                  const text = p.text || modelId;
-                  writeState({
-                    status: "downloading",
-                    model: modelId,
-                    progress,
-                    text,
-                  });
-                  if (onProgress) onProgress(progress, text);
-                },
-              },
-              opts
-            );
-            writeState({
-              status: "ready",
-              model: modelId,
-              progress: 1,
-              text: "ready",
-            });
-            return engine;
-          } catch (e) {
-            lastErr = e;
-            engine = null;
-            // 手机 OOM：不要继续试更大/同级模型反复杀页；只再试更小的
-            if (isConstrainedDevice() && isOomError(e)) {
-              continue;
+            if (onProgress) onProgress(progress, text);
+          },
+        });
+
+        if (myGen !== loadGen) {
+          try {
+            if (nextEngine && typeof nextEngine.unload === "function") {
+              await nextEngine.unload();
             }
-            if (isOomError(e) && i < list.length - 1) {
-              continue;
-            }
-          }
+          } catch (_) {}
+          return null;
         }
+
+        engine = nextEngine;
+        failLocked = false;
+        rememberReadyModel(modelId);
         writeState({
-          status: "error",
-          progress: 0,
-          text: String(
-            lastErr && lastErr.message ? lastErr.message : lastErr || "engine"
-          ),
+          status: "ready",
+          model: modelId,
+          progress: 1,
+          text: "ready",
         });
-        return null;
+        return engine;
       } catch (e) {
-        writeState({
-          status: "error",
-          progress: 0,
-          text: String(e && e.message ? e.message : e),
-        });
+        if (myGen === loadGen) {
+          engine = null;
+          failLocked = true;
+          writeState({
+            status: "error",
+            model: modelId,
+            progress: 0,
+            text: String(e && e.message ? e.message : e),
+          });
+        }
         return null;
       } finally {
-        loading = null;
+        if (myGen === loadGen) loading = null;
       }
     })();
 
     return loading;
   }
 
-  /** 用户点击 / 程序触发下载；WebLLM 会从浏览器缓存断点续传 */
+  /** 用户点击 / 显式重试；WebLLM 会从浏览器缓存断点续传 */
   function startDownload() {
     setAutoload(true);
+    failLocked = false;
     if (engine) {
-      writeState({ status: "ready", progress: 1, text: "ready" });
+      writeState({
+        status: "ready",
+        progress: 1,
+        text: "ready",
+        model: memState.model || preferredModel(),
+      });
       return Promise.resolve(engine);
     }
     if (loading) return loading;
-    return ensureEngine();
+    return ensureEngine(null, { force: true });
   }
 
   /**
    * 进页静默加载：默认开启。
-   * 已下载的模型留在浏览器里；刷新会走缓存秒开或断点续下。
+   * 已失败则不再自动重下，避免手机端循环下载崩溃。
    */
   function autoload() {
     if (!autoloadEnabled()) return Promise.resolve(null);
@@ -332,7 +321,10 @@ window.CycleLLM = (function () {
       writeState({ status: "error", progress: 0, text: "no-webgpu" });
       return Promise.resolve(null);
     }
-    return startDownload();
+    if (failLocked) return Promise.resolve(null);
+    if (engine) return Promise.resolve(engine);
+    if (loading) return loading;
+    return ensureEngine(null, { force: false });
   }
 
   /** 兼容旧调用：等同静默加载 */
@@ -465,8 +457,20 @@ window.CycleLLM = (function () {
   }
 
   async function chat(system, userOrMessages, onProgress, opts) {
-    const eng = await ensureEngine(onProgress);
-    if (!eng) return { ok: false, error: readState().text || "engine" };
+    // 不 force：失败锁定期内禁止聊天路径再次触发整包下载
+    const eng = await ensureEngine(onProgress, { force: false });
+    if (!eng) {
+      const st = readState();
+      return {
+        ok: false,
+        error:
+          st.status === "error"
+            ? st.text || "model-error"
+            : st.status === "downloading"
+              ? "model-loading"
+              : st.text || "engine",
+      };
+    }
     try {
       const messages = Array.isArray(userOrMessages)
         ? [{ role: "system", content: system }, ...userOrMessages]
@@ -474,17 +478,11 @@ window.CycleLLM = (function () {
             { role: "system", content: system },
             { role: "user", content: userOrMessages },
           ];
-      const maxTok =
-        (opts && opts.max_tokens) != null
-          ? opts.max_tokens
-          : isConstrainedDevice()
-            ? 280
-            : 380;
       const reply = await eng.chat.completions.create({
         messages,
         temperature: (opts && opts.temperature) != null ? opts.temperature : 0.35,
         top_p: 0.85,
-        max_tokens: maxTok,
+        max_tokens: (opts && opts.max_tokens) != null ? opts.max_tokens : 380,
         frequency_penalty:
           (opts && opts.frequency_penalty) != null ? opts.frequency_penalty : 0.7,
         presence_penalty:
@@ -501,9 +499,6 @@ window.CycleLLM = (function () {
       text = trimRepetition(text);
       return { ok: !!text, text };
     } catch (e) {
-      if (isOomError(e)) {
-        markEngineDead("device-lost");
-      }
       return { ok: false, error: String(e && e.message ? e.message : e) };
     }
   }
@@ -579,12 +574,10 @@ window.CycleLLM = (function () {
   function ping() {
     const st = readState();
     return Promise.resolve({
-      ok: !!engine || hasWebGPU(),
+      ok: st.status === "ready" || hasWebGPU(),
       webgpu: hasWebGPU(),
-      ready: !!engine,
+      ready: !!engine || st.status === "ready",
       progress: st.progress,
-      constrained: isConstrainedDevice(),
-      model: st.model || preferredModel(),
     });
   }
 
@@ -642,8 +635,6 @@ window.CycleLLM = (function () {
     warmup,
     ensureEngine,
     hasWebGPU,
-    isConstrainedDevice,
-    preferredModel,
     startDownload,
     resumeIfNeeded,
     autoload,
